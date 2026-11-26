@@ -362,7 +362,7 @@ const executeCampaign = async (req, res) => {
     // Isso garante que nenhuma requisição dura mais de ~15 segundos,
     // eliminando a dependência de processos background que podem ser mortos.
     const BATCH_SIZE = 25;
-    const DELAY_MS   = 200; // 200ms entre envios dentro do lote
+    const DELAY_MS   = 100; // 100ms entre envios dentro do lote
 
     // Clientes ainda não processados (unique constraint impede duplicatas)
     const executedIds = await prisma.campaignExecution.findMany({
@@ -400,12 +400,18 @@ const executeCampaign = async (req, res) => {
     let paused = false;
     let processedInBatch = 0;
 
+    // Checagem de pausa: feita 1x antes do lote (não por mensagem),
+    // eliminando N queries desnecessárias por lote.
+    const currentStatus = await prisma.campaign.findUnique({
+      where: { id: campaignId },
+      select: { status: true },
+    });
+    if (currentStatus?.status === 'PAUSED') {
+      paused = true;
+    }
+
     for (const customer of batch) {
-      const current = await prisma.campaign.findUnique({
-        where: { id: campaignId },
-        select: { status: true },
-      });
-      if (current?.status === 'PAUSED') { paused = true; break; }
+      if (paused) break;
       processedInBatch++;
 
       try {
@@ -426,7 +432,7 @@ const executeCampaign = async (req, res) => {
         const response = await axios.post(
           `${META_BASE_URL}/${META_API_VERSION}/${wabaAccount.phoneNumberId}/messages`,
           buildMetaPayload({ to: phone, template, templateParams: params, customer, ctx }),
-          { headers: { Authorization: `Bearer ${wabaAccount.accessToken}`, 'Content-Type': 'application/json' } }
+          { headers: { Authorization: `Bearer ${wabaAccount.accessToken}`, 'Content-Type': 'application/json' }, timeout: 15000 }
         );
 
         const waMessageId = response.data?.messages?.[0]?.id;

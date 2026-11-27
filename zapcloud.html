@@ -2975,6 +2975,7 @@ function Layout({user,token,onLogout}){
         {page==='settings'      &&<Settings user={user}/>}
       </main>
     </div>
+    <SaleToastContainer toasts={saleToasts} onDismiss={id=>setSaleToasts(p=>p.filter(t=>t.id!==id))}/>
   </div>;
 }
 

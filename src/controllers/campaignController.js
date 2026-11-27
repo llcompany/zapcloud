@@ -35,8 +35,8 @@ async function recordOutboundMessage({ wabaAccountId, waId, contactName, waMessa
   try {
     const contact = await prisma.contact.upsert({
       where: { wabaAccountId_phone: { wabaAccountId, phone: waId } },
-      update: {},
-      create: { wabaAccountId, phone: waId, name: contactName || 'Cliente' },
+      update: { lastSeenAt: sentAt },
+      create: { wabaAccountId, phone: waId, name: contactName || 'Cliente', lastSeenAt: sentAt },
     });
     await prisma.message.create({
       data: {

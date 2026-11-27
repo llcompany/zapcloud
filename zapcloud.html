@@ -2062,7 +2062,7 @@ function CampaignReport({campaign,onClose,onRefresh,refreshing,onPause,pausing,o
               {pausing?'Pausando...':'⏸ Pausar disparo'}
             </button>
           )}
-          {c.status==='PAUSED'&&onForceComplete&&(
+          {(c.status==='PAUSED'||c.status==='RUNNING')&&onForceComplete&&(
             <button onClick={onForceComplete} disabled={forcingComplete} title="Retomar envios de onde pararam" style={{padding:'7px 12px',borderRadius:10,border:'1px solid #ECB22E',background:'#FFFBEB',fontSize:12,fontWeight:600,color:'#B7791F',cursor:'pointer'}}>
               {forcingComplete?'Retomando...':'▶ Retomar disparo'}
             </button>
@@ -2839,15 +2839,92 @@ function CampaignRelatorio({token,wabaId}){
   </div>;
 }
 
+/* ── Toast de venda em tempo real ───────────────────────────────────────── */
+function SaleToastContainer({toasts,onDismiss}){
+  if(!toasts.length)return null;
+  return <div style={{position:'fixed',bottom:20,right:20,zIndex:9999,display:'flex',flexDirection:'column',gap:10,alignItems:'flex-end',pointerEvents:'none'}}>
+    {toasts.map(t=><SaleToast key={t.id} data={t} onDismiss={onDismiss}/>)}
+  </div>;
+}
+
+function SaleToast({data,onDismiss}){
+  const [visible,setVisible]=useState(false);
+  useEffect(()=>{
+    // Aparece com leve delay (anim entrada)
+    const tid=setTimeout(()=>setVisible(true),30);
+    // Auto-dismiss após 9s
+    const did=setTimeout(()=>{setVisible(false);setTimeout(()=>onDismiss(data.id),400);},9000);
+    return()=>{clearTimeout(tid);clearTimeout(did);};
+  },[]);
+  const items=(data.items||[]).slice(0,2).map(i=>i.name||i).filter(Boolean);
+  const extra=(data.items||[]).length-2;
+  return <div onClick={()=>{setVisible(false);setTimeout(()=>onDismiss(data.id),400);}}
+    style={{
+      pointerEvents:'all',cursor:'pointer',
+      background:'#fff',borderRadius:16,padding:'14px 16px',
+      boxShadow:'0 8px 32px rgba(0,0,0,.18)',
+      border:'2px solid #22c55e',
+      minWidth:280,maxWidth:340,
+      transition:'all .35s cubic-bezier(.4,0,.2,1)',
+      opacity:visible?1:0,
+      transform:visible?'translateX(0)':'translateX(60px)',
+    }}>
+    <div style={{display:'flex',alignItems:'flex-start',gap:12}}>
+      <div style={{width:40,height:40,borderRadius:12,background:'#dcfce7',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <div style={{flex:1,minWidth:0}}>
+        <p style={{fontSize:12,fontWeight:700,color:'#16a34a',margin:0,letterSpacing:.3}}>💰 VENDA VIA ZAPFOOD</p>
+        <p style={{fontSize:14,fontWeight:700,color:'#111',margin:'2px 0 0',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{data.customerName}</p>
+        <p style={{fontSize:12,color:'#6b7280',margin:'1px 0 0',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>
+          Campanha: <strong style={{color:'#374151'}}>{data.campaignName}</strong>
+        </p>
+        {items.length>0&&<p style={{fontSize:11,color:'#9ca3af',margin:'2px 0 0',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>
+          {items.join(', ')}{extra>0?` +${extra}`:''}
+        </p>}
+        <p style={{fontSize:16,fontWeight:800,color:'#16a34a',margin:'6px 0 0'}}>
+          R$ {(data.total||0).toFixed(2)}
+        </p>
+      </div>
+    </div>
+  </div>;
+}
+
 function Layout({user,token,onLogout}){
   const [page,setPage]=useState('dashboard');
   const [wabaId,setWabaId]=useState(null);
+  const [saleToasts,setSaleToasts]=useState([]);
+  const esRef=useRef(null);
   const isCv=page==='conversations';
+
   useEffect(()=>{
     if(!token)return;
     fetch(`${API}/api/auth/me`,{headers:{Authorization:`Bearer ${token}`}})
       .then(r=>r.json()).then(d=>{const acc=d?.data?.wabaAccounts?.[0];if(acc)setWabaId(acc.id);}).catch(()=>{});
   },[token]);
+
+  // SSE: escuta notificações de conversão em tempo real
+  useEffect(()=>{
+    if(!token||!wabaId)return;
+    // Fecha conexão anterior se houver
+    if(esRef.current){esRef.current.close();esRef.current=null;}
+
+    const url=`${API}/api/notifications/stream/${wabaId}?token=${encodeURIComponent(token)}`;
+    const es=new EventSource(url);
+    esRef.current=es;
+
+    es.onmessage=(e)=>{
+      try{
+        const data=JSON.parse(e.data);
+        if(data.type==='new_sale'){
+          setSaleToasts(prev=>[...prev,{...data,id:Date.now()+Math.random()}]);
+        }
+      }catch(_){}
+    };
+    es.onerror=()=>{/* Railway proxy pode fechar — EventSource reconecta automaticamente */};
+
+    return()=>{es.close();esRef.current=null;};
+  },[token,wabaId]);
   return <div style={{display:'flex',height:'100vh',overflow:'hidden',background:C.bg}}>
     <aside style={{width:238,flexShrink:0,display:'flex',flexDirection:'column',background:'#fff',borderRight:`1px solid ${C.br}`}}>
       <div style={{display:'flex',alignItems:'center',gap:10,padding:'18px 20px',borderBottom:`1px solid ${C.br}`}}>

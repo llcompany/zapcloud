@@ -153,7 +153,7 @@ const handleCallback = async (req, res) => {
 const listWabaAccounts = async (req, res) => {
   try {
     const accounts = await prisma.wabaAccount.findMany({
-      where: { userId: req.user.id },
+      where: { userId: req.user.id, isActive: true },
       select: {
         id: true,
         wabaId: true,

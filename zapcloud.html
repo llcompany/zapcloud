@@ -29,6 +29,12 @@ button{cursor:pointer;transition:all .15s}
 .conv-item:hover{background:#f5f6f6!important}
 .wa-icon-btn{background:none;border:none;padding:8px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#54656f;cursor:pointer;transition:background .15s}
 .wa-icon-btn:hover{background:rgba(0,0,0,.06)}
+.msg-wrap{position:relative;display:flex}
+.msg-dd-btn{position:absolute;top:4px;opacity:0;transition:opacity .12s;background:rgba(255,255,255,.92);border:none;border-radius:50%;width:26px;height:26px;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.18);padding:0;z-index:1}
+.msg-wrap:hover .msg-dd-btn{opacity:1}
+.ctx-item{display:flex;align-items:center;gap:10px;padding:10px 18px;cursor:pointer;font-size:14px;color:#111b21;border:none;background:transparent;width:100%;text-align:left;white-space:nowrap}
+.ctx-item:hover{background:#f5f6f6}
+.ctx-item.danger{color:#ea0038}
 </style>
 </head>
 <body>
@@ -385,7 +391,11 @@ function Conversations({token}){
   const [inp,setInp]=useState('');
   const [search,setSearch]=useState('');
   const [sending,setSending]=useState(false);
-  const [tplMap,setTplMap]=useState({});  // name → template
+  const [tplMap,setTplMap]=useState({});
+  const [ctxMenu,setCtxMenu]=useState(null);   // {msg,x,y}
+  const [replyTo,setReplyTo]=useState(null);   // mensagem sendo respondida
+  const [msgInfo,setMsgInfo]=useState(null);   // mensagem em modal de dados
+  const [fwdMsg,setFwdMsg]=useState(null);     // mensagem sendo encaminhada
   const bot=useRef(null);
   const pollM=useRef(null);
   const inputRef=useRef(null);
@@ -442,10 +452,10 @@ function Conversations({token}){
 
   useEffect(()=>{bot.current&&bot.current.scrollIntoView({behavior:'smooth'});},[msgs]);
 
-  const pick=c=>{setSel(c);setMsgs([]);setTimeout(()=>inputRef.current&&inputRef.current.focus(),150);};
+  const pick=c=>{setSel(c);setMsgs([]);setCtxMenu(null);setReplyTo(null);setTimeout(()=>inputRef.current&&inputRef.current.focus(),150);};
   const send=async()=>{
     if(!inp.trim()||sending||!sel||!wabaId)return;
-    const text=inp;setInp('');setSending(true);
+    const text=inp;setInp('');setReplyTo(null);setSending(true);
     try{
       await fetch(`${API}/api/whatsapp/${wabaId}/messages/text`,{method:'POST',
         headers:{...h,'Content-Type':'application/json'},
@@ -453,6 +463,39 @@ function Conversations({token}){
       setTimeout(fetchMsgs,800);setTimeout(fetchContacts,800);
     }catch(e){console.error(e);}
     finally{setSending(false);}
+  };
+
+  // Extrai texto legível de qualquer mensagem
+  const getMsgText=m=>{
+    if(!m)return'';const c=m.content||{};
+    if(m.type==='TEXT')return c.text||'';
+    if(m.type==='TEMPLATE')return c.templateBody||c.text||'[Template]';
+    return MEDIA_LABEL[m.type]||'[Mensagem]';
+  };
+
+  // Abre menu de contexto ajustado à viewport
+  const openCtx=(e,m)=>{
+    e.preventDefault();e.stopPropagation();
+    const x=Math.min(e.clientX,window.innerWidth-220);
+    const y=Math.min(e.clientY,window.innerHeight-230);
+    setCtxMenu({msg:m,x,y});
+  };
+
+  // Copiar texto
+  const copyMsg=m=>{navigator.clipboard.writeText(getMsgText(m)).catch(()=>{});setCtxMenu(null);};
+
+  // Apagar localmente
+  const deleteMsg=m=>{setMsgs(p=>p.filter(x=>x.id!==m.id));setCtxMenu(null);};
+
+  // Encaminhar: envia o texto para outro contato
+  const forwardTo=async c=>{
+    if(!fwdMsg||!wabaId)return;
+    const txt=getMsgText(fwdMsg);setFwdMsg(null);
+    if(!txt)return;
+    try{await fetch(`${API}/api/whatsapp/${wabaId}/messages/text`,{method:'POST',
+      headers:{...h,'Content-Type':'application/json'},
+      body:JSON.stringify({to:c.phone,message:txt})});
+    }catch(e){console.error(e);}
   };
 
   const filtered=contacts.filter(c=>(c.name||c.phone).toLowerCase().includes(search.toLowerCase())||c.phone.includes(search));
@@ -593,17 +636,36 @@ function Conversations({token}){
                     {tsRow}
                   </div>;
                 }
+                // Botão dropdown flutuante (aparece no hover via CSS .msg-dd-btn)
+                const ddBtn=<button className="msg-dd-btn" style={{[isMe?'right':'left']:4}}
+                  onClick={e=>openCtx(e,m)} title="Opções">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg>
+                </button>;
+
                 return <React.Fragment key={m.id}>
                   {showDate&&<div style={{display:'flex',justifyContent:'center',margin:'8px 0'}}>
                     <span style={{background:'#fff',color:C.mt,fontSize:11,padding:'4px 10px',borderRadius:7,boxShadow:'0 1px 2px rgba(0,0,0,.12)'}}>
                       {new Date(m.createdAt).toLocaleDateString('pt-BR',{day:'2-digit',month:'long',year:'numeric'})}
                     </span>
                   </div>}
-                  <div style={{display:'flex',justifyContent:isMe?'flex-end':'flex-start',marginBottom:3}}>{bubble}</div>
+                  <div style={{display:'flex',justifyContent:isMe?'flex-end':'flex-start',marginBottom:3}}>
+                    <div className="msg-wrap" style={{justifyContent:isMe?'flex-end':'flex-start'}}>
+                      {bubble}{ddBtn}
+                    </div>
+                  </div>
                 </React.Fragment>;
               })}
           <div ref={bot}/>
         </div>
+
+        {/* Barra de resposta */}
+        {replyTo&&<div style={{padding:'8px 16px',background:'#f0f2f5',borderTop:'1px solid #e9edef',display:'flex',alignItems:'center',gap:12,flexShrink:0}}>
+          <div style={{flex:1,background:'#fff',borderRadius:8,padding:'6px 10px',borderLeft:'4px solid '+C.p}}>
+            <p style={{fontSize:11,color:C.p,fontWeight:600,marginBottom:1}}>Respondendo</p>
+            <p style={{fontSize:12,color:C.mt,overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{getMsgText(replyTo)}</p>
+          </div>
+          <button onClick={()=>setReplyTo(null)} style={{background:'none',border:'none',color:C.mt,cursor:'pointer',fontSize:18,lineHeight:1,padding:4}}>✕</button>
+        </div>}
 
         {/* Input */}
         <div style={{padding:'8px 16px',background:'#f0f2f5',display:'flex',alignItems:'center',gap:6,flexShrink:0}}>
@@ -639,6 +701,85 @@ function Conversations({token}){
         </div>
       </div>}
     </div>
+
+    {/* ── Menu de contexto ── */}
+    {ctxMenu&&<>
+      <div style={{position:'fixed',inset:0,zIndex:999}} onClick={()=>setCtxMenu(null)}/>
+      <div style={{position:'fixed',top:ctxMenu.y,left:ctxMenu.x,zIndex:1000,background:'#fff',borderRadius:10,
+        boxShadow:'0 6px 24px rgba(0,0,0,.18)',overflow:'hidden',minWidth:210,paddingTop:4,paddingBottom:4}}>
+        <button className="ctx-item" onClick={()=>{setMsgInfo(ctxMenu.msg);setCtxMenu(null);}}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          Dados da mensagem
+        </button>
+        <button className="ctx-item" onClick={()=>{setReplyTo(ctxMenu.msg);setCtxMenu(null);setTimeout(()=>inputRef.current&&inputRef.current.focus(),100);}}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 00-4-4H4"/></svg>
+          Responder
+        </button>
+        <button className="ctx-item" onClick={()=>copyMsg(ctxMenu.msg)}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+          Copiar
+        </button>
+        <button className="ctx-item" onClick={()=>{setFwdMsg(ctxMenu.msg);setCtxMenu(null);}}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 014-4h12"/></svg>
+          Encaminhar
+        </button>
+        <div style={{height:'1px',background:'#f0f2f5',margin:'4px 0'}}/>
+        <button className="ctx-item danger" onClick={()=>deleteMsg(ctxMenu.msg)}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
+          Apagar
+        </button>
+      </div>
+    </>}
+
+    {/* ── Modal: Dados da mensagem ── */}
+    {msgInfo&&<div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.45)',zIndex:2000,display:'flex',alignItems:'center',justifyContent:'center'}}
+      onClick={()=>setMsgInfo(null)}>
+      <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,padding:'24px 28px',minWidth:320,maxWidth:420,boxShadow:'0 8px 32px rgba(0,0,0,.2)'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:18}}>
+          <span style={{fontWeight:700,fontSize:16,color:C.tx}}>Dados da mensagem</span>
+          <button onClick={()=>setMsgInfo(null)} style={{background:'none',border:'none',cursor:'pointer',color:C.mt,fontSize:20,lineHeight:1}}>✕</button>
+        </div>
+        {[['Direção',msgInfo.direction==='OUTBOUND'?'Enviada':'Recebida'],
+          ['Tipo',msgInfo.type],
+          ['Status',msgInfo.status||'—'],
+          ['Data e hora',new Date(msgInfo.createdAt).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})],
+          ['ID interno',msgInfo.id],
+          ...(msgInfo.waMessageId?[['WhatsApp ID',msgInfo.waMessageId]]:[]),
+        ].map(([k,v])=><div key={k} style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',padding:'8px 0',borderBottom:'1px solid #f0f2f5',gap:12}}>
+          <span style={{fontSize:12,color:C.mt,flexShrink:0}}>{k}</span>
+          <span style={{fontSize:12,color:C.tx,fontWeight:500,textAlign:'right',wordBreak:'break-all'}}>{v}</span>
+        </div>)}
+      </div>
+    </div>}
+
+    {/* ── Modal: Encaminhar ── */}
+    {fwdMsg&&<div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.45)',zIndex:2000,display:'flex',alignItems:'center',justifyContent:'center'}}
+      onClick={()=>setFwdMsg(null)}>
+      <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,padding:'24px 0',width:340,maxHeight:'70vh',display:'flex',flexDirection:'column',boxShadow:'0 8px 32px rgba(0,0,0,.2)'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'0 20px',marginBottom:12}}>
+          <span style={{fontWeight:700,fontSize:16,color:C.tx}}>Encaminhar para</span>
+          <button onClick={()=>setFwdMsg(null)} style={{background:'none',border:'none',cursor:'pointer',color:C.mt,fontSize:20,lineHeight:1}}>✕</button>
+        </div>
+        <div style={{padding:'0 20px 10px'}}>
+          <div style={{background:'#f0f2f5',borderRadius:8,padding:'6px 12px',fontSize:12,color:C.mt,overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>
+            ↗ {getMsgText(fwdMsg)}
+          </div>
+        </div>
+        <div style={{flex:1,overflowY:'auto',paddingTop:4}}>
+          {contacts.filter(c=>!sel||c.id!==sel.id).map(c=><div key={c.id} onClick={()=>forwardTo(c)}
+            style={{display:'flex',alignItems:'center',gap:12,padding:'10px 20px',cursor:'pointer',borderBottom:'1px solid #f0f2f5',transition:'background .1s'}}
+            onMouseEnter={e=>e.currentTarget.style.background='#f5f6f6'}
+            onMouseLeave={e=>e.currentTarget.style.background='transparent'}>
+            <Av name={c.name||c.phone} sz={40}/>
+            <div style={{minWidth:0}}>
+              <p style={{fontSize:14,fontWeight:500,color:C.tx,overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{c.name||c.phone}</p>
+              {c.name&&<p style={{fontSize:12,color:C.mt}}>{c.phone}</p>}
+            </div>
+          </div>)}
+        </div>
+      </div>
+    </div>}
+
   </div>;
 }
 

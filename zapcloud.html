@@ -522,9 +522,12 @@ function Conversations({token}){
       const stream=await navigator.mediaDevices.getUserMedia({audio:true});
       const recorder=new MediaRecorder(stream,{mimeType:MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')?'audio/ogg;codecs=opus':'audio/webm'});
       const chunks=[];
+      // onstop dispara após recRef.current=null — a flag precisa viver na closure
+      const rec={recorder,timer:null,cancelled:false};
       recorder.ondataavailable=e=>chunks.push(e.data);
       recorder.onstop=async()=>{
         stream.getTracks().forEach(t=>t.stop());
+        if(rec.cancelled)return;
         const blob=new Blob(chunks,{type:recorder.mimeType});
         const ext=recorder.mimeType.includes('ogg')?'ogg':'webm';
         await sendMedia(new File([blob],`audio.${ext}`,{type:recorder.mimeType}));
@@ -533,7 +536,8 @@ function Conversations({token}){
       recorder.start();
       let sec=0;
       const timer=setInterval(()=>{sec++;setRecSeconds(sec);},1000);
-      recRef.current={recorder,timer};
+      rec.timer=timer;
+      recRef.current=rec;
       setRecording(true);
     }catch(e){alert('Permissão de microfone negada.');}
   };
@@ -542,6 +546,14 @@ function Conversations({token}){
     clearInterval(recRef.current.timer);
     recRef.current.recorder.stop();
     recRef.current=null;
+  };
+  const cancelRec=()=>{
+    if(!recRef.current)return;
+    clearInterval(recRef.current.timer);
+    recRef.current.cancelled=true; // sinaliza onstop para não enviar
+    recRef.current.recorder.stop();
+    recRef.current=null;
+    setRecording(false);setRecSeconds(0);
   };
 
   // Encaminhar: envia o texto para outro contato
@@ -755,7 +767,7 @@ function Conversations({token}){
             ?<div style={{flex:1,display:'flex',alignItems:'center',gap:10,padding:'9px 15px',borderRadius:8,background:'#fff',boxShadow:'0 1px 2px rgba(0,0,0,.07)'}}>
               <span style={{width:10,height:10,borderRadius:'50%',background:'#ea0038',flexShrink:0,animation:'spin .8s linear infinite'}}/>
               <span style={{fontSize:14,color:'#ea0038',fontWeight:500}}>Gravando... {recSeconds}s</span>
-              <button onClick={()=>{clearInterval(recRef.current?.timer);recRef.current?.recorder.stop();recRef.current=null;setRecording(false);setRecSeconds(0);}}
+              <button onClick={cancelRec}
                 style={{marginLeft:'auto',background:'none',border:'none',color:C.mt,cursor:'pointer',fontSize:13,fontWeight:500}}>Cancelar</button>
             </div>
             :<div style={{flex:1,display:'flex',alignItems:'center',padding:'9px 15px',borderRadius:8,background:'#fff',boxShadow:'0 1px 2px rgba(0,0,0,.07)'}}

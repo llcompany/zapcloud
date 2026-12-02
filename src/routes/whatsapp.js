@@ -2,8 +2,12 @@ const express = require('express');
 const { body, param } = require('express-validator');
 const router = express.Router();
 
+const multer = require('multer');
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+
 const {
   sendTextMessage,
+  sendMediaMessage,
   sendTemplate,
   webhookVerify,
   webhookReceive,
@@ -33,6 +37,10 @@ router.post(
   validate,
   sendTextMessage
 );
+
+// Enviar mídia (imagem, áudio, vídeo, documento)
+// POST /api/whatsapp/:wabaAccountId/messages/media
+router.post('/:wabaAccountId/messages/media', upload.single('file'), sendMediaMessage);
 
 // Enviar template
 // POST /api/whatsapp/:wabaAccountId/messages/template

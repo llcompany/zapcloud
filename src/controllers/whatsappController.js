@@ -99,6 +99,80 @@ const sendTextMessage = async (req, res) => {
   }
 };
 
+// ─── Enviar mídia (imagem, áudio, vídeo, documento) ──────────────────────────
+
+const FormData = require('form-data');
+
+const sendMediaMessage = async (req, res) => {
+  try {
+    const { wabaAccountId } = req.params;
+    const { to, caption } = req.body;
+    const file = req.file;
+
+    if (!file || !to) {
+      return res.status(400).json({ success: false, message: 'Arquivo e destinatário são obrigatórios.' });
+    }
+
+    const wabaAccount = await getWabaAccount(req.user.id, wabaAccountId);
+    if (!wabaAccount) {
+      return res.status(404).json({ success: false, message: 'Conta WABA não encontrada.' });
+    }
+
+    // Determinar tipo WhatsApp a partir do MIME
+    const mime = file.mimetype || 'application/octet-stream';
+    let waType;
+    if (mime.startsWith('image/')) waType = 'image';
+    else if (mime.startsWith('audio/')) waType = 'audio';
+    else if (mime.startsWith('video/')) waType = 'video';
+    else waType = 'document';
+
+    // 1. Upload da mídia para a Meta
+    const form = new FormData();
+    form.append('file', file.buffer, { filename: file.originalname || 'media', contentType: mime });
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', mime);
+
+    const uploadRes = await axios.post(
+      `${META_BASE_URL}/${META_API_VERSION}/${wabaAccount.phoneNumberId}/media`,
+      form,
+      { headers: { ...form.getHeaders(), Authorization: `Bearer ${wabaAccount.accessToken}` } }
+    );
+    const mediaId = uploadRes.data.id;
+    if (!mediaId) throw new Error('Meta não retornou media_id');
+
+    // 2. Enviar mensagem com a mídia
+    const msgBody = { id: mediaId };
+    if (caption && waType !== 'audio') msgBody.caption = caption;
+    if (waType === 'document' && file.originalname) msgBody.filename = file.originalname;
+
+    const sendRes = await axios.post(
+      `${META_BASE_URL}/${META_API_VERSION}/${wabaAccount.phoneNumberId}/messages`,
+      { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: waType, [waType]: msgBody },
+      { headers: { Authorization: `Bearer ${wabaAccount.accessToken}`, 'Content-Type': 'application/json' } }
+    );
+    const waMessageId = sendRes.data?.messages?.[0]?.id;
+
+    // 3. Salvar no banco
+    const contact = await prisma.contact.upsert({
+      where: { wabaAccountId_phone: { wabaAccountId, phone: to } },
+      update: { lastSeenAt: new Date() },
+      create: { wabaAccountId, phone: to, lastSeenAt: new Date() },
+    });
+    await prisma.message.create({
+      data: {
+        wabaAccountId, contactId: contact.id, userId: req.user.id,
+        direction: 'OUTBOUND', type: waType.toUpperCase(), status: 'SENT', waMessageId,
+        content: { mediaId, caption: caption || null, filename: file.originalname || null },
+      },
+    });
+
+    return res.json({ success: true, data: { waMessageId, mediaId } });
+  } catch (error) {
+    console.error('[WhatsApp] sendMediaMessage:', error?.response?.data || error.message);
+    return res.status(500).json({ success: false, message: 'Erro ao enviar mídia.', error: error?.response?.data });
+  }
+};
+
 // ─── Enviar template ──────────────────────────────────────────────────────────
 
 const sendTemplate = async (req, res) => {
@@ -550,4 +624,4 @@ const getMedia = async (req, res) => {
   }
 };
 
-module.exports = { sendTextMessage, sendTemplate, webhookVerify, webhookReceive, getMessages, getMedia };
+module.exports = { sendTextMessage, sendMediaMessage, sendTemplate, webhookVerify, webhookReceive, getMessages, getMedia };

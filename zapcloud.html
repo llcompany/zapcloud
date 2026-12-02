@@ -392,13 +392,18 @@ function Conversations({token}){
   const [search,setSearch]=useState('');
   const [sending,setSending]=useState(false);
   const [tplMap,setTplMap]=useState({});
-  const [ctxMenu,setCtxMenu]=useState(null);   // {msg,x,y}
-  const [replyTo,setReplyTo]=useState(null);   // mensagem sendo respondida
-  const [msgInfo,setMsgInfo]=useState(null);   // mensagem em modal de dados
-  const [fwdMsg,setFwdMsg]=useState(null);     // mensagem sendo encaminhada
+  const [ctxMenu,setCtxMenu]=useState(null);
+  const [replyTo,setReplyTo]=useState(null);
+  const [msgInfo,setMsgInfo]=useState(null);
+  const [fwdMsg,setFwdMsg]=useState(null);
+  const [showEmoji,setShowEmoji]=useState(false);
+  const [recording,setRecording]=useState(false);
+  const [recSeconds,setRecSeconds]=useState(0);
   const bot=useRef(null);
   const pollM=useRef(null);
   const inputRef=useRef(null);
+  const fileRef=useRef(null);
+  const recRef=useRef(null);    // {recorder, chunks, timer}
   const h={'Authorization':`Bearer ${token}`};
 
   useEffect(()=>{
@@ -486,6 +491,58 @@ function Conversations({token}){
 
   // Apagar localmente
   const deleteMsg=m=>{setMsgs(p=>p.filter(x=>x.id!==m.id));setCtxMenu(null);};
+
+  // Enviar arquivo de mídia
+  const sendMedia=async(file)=>{
+    if(!file||!sel||!wabaId)return;
+    setSending(true);
+    try{
+      const fd=new FormData();
+      fd.append('file',file);
+      fd.append('to',sel.phone);
+      await fetch(`${API}/api/whatsapp/${wabaId}/messages/media`,{method:'POST',headers:{Authorization:`Bearer ${token}`},body:fd});
+      setTimeout(fetchMsgs,1000);setTimeout(fetchContacts,800);
+    }catch(e){console.error(e);}
+    finally{setSending(false);}
+  };
+
+  // Inserir emoji no input
+  const insertEmoji=e=>{
+    const el=inputRef.current;
+    if(!el){setInp(p=>p+e);setShowEmoji(false);return;}
+    const s=el.selectionStart||inp.length,en=el.selectionEnd||inp.length;
+    setInp(inp.slice(0,s)+e+inp.slice(en));
+    setShowEmoji(false);
+    setTimeout(()=>{el.focus();el.setSelectionRange(s+e.length,s+e.length);},0);
+  };
+
+  // Iniciar gravação de áudio
+  const startRec=async()=>{
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      const recorder=new MediaRecorder(stream,{mimeType:MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')?'audio/ogg;codecs=opus':'audio/webm'});
+      const chunks=[];
+      recorder.ondataavailable=e=>chunks.push(e.data);
+      recorder.onstop=async()=>{
+        stream.getTracks().forEach(t=>t.stop());
+        const blob=new Blob(chunks,{type:recorder.mimeType});
+        const ext=recorder.mimeType.includes('ogg')?'ogg':'webm';
+        await sendMedia(new File([blob],`audio.${ext}`,{type:recorder.mimeType}));
+        setRecording(false);setRecSeconds(0);
+      };
+      recorder.start();
+      let sec=0;
+      const timer=setInterval(()=>{sec++;setRecSeconds(sec);},1000);
+      recRef.current={recorder,timer};
+      setRecording(true);
+    }catch(e){alert('Permissão de microfone negada.');}
+  };
+  const stopRec=()=>{
+    if(!recRef.current)return;
+    clearInterval(recRef.current.timer);
+    recRef.current.recorder.stop();
+    recRef.current=null;
+  };
 
   // Encaminhar: envia o texto para outro contato
   const forwardTo=async c=>{
@@ -668,27 +725,59 @@ function Conversations({token}){
         </div>}
 
         {/* Input */}
-        <div style={{padding:'8px 16px',background:'#f0f2f5',display:'flex',alignItems:'center',gap:6,flexShrink:0}}>
-          <button className="wa-icon-btn" title="Emoji">
+        <div style={{padding:'8px 16px',background:'#f0f2f5',display:'flex',alignItems:'center',gap:6,flexShrink:0,position:'relative'}}>
+          {/* Emoji picker */}
+          {showEmoji&&<div style={{position:'absolute',bottom:70,left:16,background:'#fff',borderRadius:12,boxShadow:'0 6px 24px rgba(0,0,0,.18)',padding:12,zIndex:200,width:300}}>
+            {[['😊','😂','❤️','👍','🙏','😍','🎉','🔥','😭','😅','👏','🤝','💪','✅','⭐','🛵','🍕','🍔','🎁','💰','📱','📞','🕐','📍'],
+              ['😮','😎','🤔','😢','😡','🤩','🥳','😴','🤤','🥰','🙄','😬','🤗','😤','🫡','😇','🤑','😏','👌','✌️','🫶','💯','🔗','📣']].map((row,ri)=>
+              <div key={ri} style={{display:'flex',flexWrap:'wrap',gap:2,marginBottom:ri===0?4:0}}>
+                {row.map(e=><button key={e} onClick={()=>insertEmoji(e)}
+                  style={{background:'none',border:'none',fontSize:22,cursor:'pointer',padding:'3px',borderRadius:6,lineHeight:1}}
+                  title={e}>{e}</button>)}
+              </div>
+            )}
+          </div>}
+          {/* Input oculto para arquivo */}
+          <input ref={fileRef} type="file" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.csv"
+            style={{display:'none'}} onChange={e=>{const f=e.target.files[0];e.target.value='';if(f)sendMedia(f);}}/>
+
+          {/* Botão emoji */}
+          {!recording&&<button className="wa-icon-btn" title="Emoji" onClick={()=>setShowEmoji(p=>!p)}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
-          </button>
-          <button className="wa-icon-btn" title="Anexar">
+          </button>}
+          {/* Botão anexar */}
+          {!recording&&<button className="wa-icon-btn" title="Enviar arquivo" onClick={()=>{setShowEmoji(false);fileRef.current&&fileRef.current.click();}}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
-          </button>
-          <div style={{flex:1,display:'flex',alignItems:'center',padding:'9px 15px',borderRadius:8,background:'#fff',boxShadow:'0 1px 2px rgba(0,0,0,.07)'}}>
-            <input ref={inputRef} value={inp} onChange={e=>setInp(e.target.value)}
-              onKeyDown={e=>e.key==='Enter'&&!e.shiftKey&&send()}
-              placeholder="Digite uma mensagem" disabled={sending}
-              style={{flex:1,border:'none',background:'transparent',fontSize:14,color:C.tx,outline:'none'}}/>
-          </div>
-          {inp.trim()
-            ?<button onClick={send} disabled={sending}
-                style={{width:48,height:48,borderRadius:'50%',border:'none',background:C.p,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,boxShadow:'0 2px 8px rgba(0,0,0,.18)',opacity:sending?.6:1,cursor:'pointer'}}>
-                {sending
+          </button>}
+
+          {/* Campo de texto ou UI de gravação */}
+          {recording
+            ?<div style={{flex:1,display:'flex',alignItems:'center',gap:10,padding:'9px 15px',borderRadius:8,background:'#fff',boxShadow:'0 1px 2px rgba(0,0,0,.07)'}}>
+              <span style={{width:10,height:10,borderRadius:'50%',background:'#ea0038',flexShrink:0,animation:'spin .8s linear infinite'}}/>
+              <span style={{fontSize:14,color:'#ea0038',fontWeight:500}}>Gravando... {recSeconds}s</span>
+              <button onClick={()=>{clearInterval(recRef.current?.timer);recRef.current?.recorder.stop();recRef.current=null;setRecording(false);setRecSeconds(0);}}
+                style={{marginLeft:'auto',background:'none',border:'none',color:C.mt,cursor:'pointer',fontSize:13,fontWeight:500}}>Cancelar</button>
+            </div>
+            :<div style={{flex:1,display:'flex',alignItems:'center',padding:'9px 15px',borderRadius:8,background:'#fff',boxShadow:'0 1px 2px rgba(0,0,0,.07)'}}
+                onClick={()=>setShowEmoji(false)}>
+              <input ref={inputRef} value={inp} onChange={e=>setInp(e.target.value)}
+                onKeyDown={e=>e.key==='Enter'&&!e.shiftKey&&send()}
+                placeholder="Digite uma mensagem" disabled={sending}
+                style={{flex:1,border:'none',background:'transparent',fontSize:14,color:C.tx,outline:'none'}}/>
+            </div>}
+
+          {/* Botão enviar ou microfone */}
+          {(inp.trim()||recording)
+            ?<button onClick={recording?stopRec:send} disabled={sending&&!recording}
+                style={{width:48,height:48,borderRadius:'50%',border:'none',background:recording?'#ea0038':C.p,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,boxShadow:'0 2px 8px rgba(0,0,0,.18)',opacity:sending?.6:1,cursor:'pointer'}}>
+                {sending&&!recording
                   ?<span className="spin"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span>
-                  :<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>}
+                  :recording
+                    ?<svg width="20" height="20" viewBox="0 0 24 24" fill="#fff"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+                    :<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>}
               </button>
-            :<button style={{width:48,height:48,borderRadius:'50%',border:'none',background:C.p,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,boxShadow:'0 2px 8px rgba(0,0,0,.18)',cursor:'pointer'}}>
+            :<button onClick={startRec} disabled={sending}
+                style={{width:48,height:48,borderRadius:'50%',border:'none',background:C.p,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,boxShadow:'0 2px 8px rgba(0,0,0,.18)',cursor:'pointer'}}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
               </button>}
         </div>

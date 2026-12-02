@@ -385,6 +385,7 @@ function Conversations({token}){
   const [inp,setInp]=useState('');
   const [search,setSearch]=useState('');
   const [sending,setSending]=useState(false);
+  const [tplMap,setTplMap]=useState({});  // name → template
   const bot=useRef(null);
   const pollM=useRef(null);
   const inputRef=useRef(null);
@@ -394,6 +395,21 @@ function Conversations({token}){
     fetch(`${API}/api/meta/accounts`,{headers:h}).then(r=>r.json())
       .then(d=>{const a=d.data&&d.data[0];if(a)setWabaId(a.id);}).catch(()=>{});
   },[token]);
+
+  // Carrega templates para enriquecer mensagens antigas (headerImageUrl + buttons)
+  useEffect(()=>{
+    if(!wabaId)return;
+    fetch(`${API}/api/meta/${wabaId}/templates`,{headers:h}).then(r=>r.json())
+      .then(d=>{
+        const map={};
+        (d.data||[]).forEach(t=>{
+          const defs=Array.isArray(t.components)?t.components:[];
+          const rawBtns=(defs.find(c=>String(c.type).toUpperCase()==='BUTTONS')?.buttons||[]);
+          map[t.name]={headerImageUrl:t.headerImageUrl||null,buttons:rawBtns.filter(b=>b&&b.text).map(b=>({text:b.text,type:b.type,url:b.url}))};
+        });
+        setTplMap(map);
+      }).catch(()=>{});
+  },[wabaId]);
 
   const fetchContacts=()=>{
     if(!wabaId)return;
@@ -543,9 +559,12 @@ function Conversations({token}){
                 let bubble;
                 if(isTemplate){
                   const c=m.content||{};
-                  const btns=(Array.isArray(c.buttons)?c.buttons:[]).filter(b=>b&&b.text);
+                  // Enriquece com dados do template (cobre mensagens salvas antes do fix de backend)
+                  const tpl=tplMap[c.templateName]||{};
+                  const headerImg=c.headerImageUrl||tpl.headerImageUrl||null;
+                  const btns=(Array.isArray(c.buttons)&&c.buttons.length?c.buttons:tpl.buttons||[]).filter(b=>b&&b.text);
                   bubble=<div style={{maxWidth:300,background:bg,borderRadius:br,overflow:'hidden',boxShadow:'0 1px 1px rgba(0,0,0,.12)'}}>
-                    {c.headerImageUrl&&<img src={c.headerImageUrl} alt="" style={{width:'100%',display:'block',maxHeight:200,objectFit:'cover'}}/>}
+                    {headerImg&&<img src={headerImg} alt="" style={{width:'100%',display:'block',maxHeight:200,objectFit:'cover'}}/>}
                     <div style={{padding:'8px 10px 4px'}}>
                       <p style={{fontSize:13.5,color:'#111b21',lineHeight:1.55,wordBreak:'break-word',marginBottom:2}}>
                         {renderWaText(c.templateBody||c.text||('[Template: '+c.templateName+']'))}
@@ -553,7 +572,7 @@ function Conversations({token}){
                       {tsRow}
                     </div>
                     {btns.length>0&&<>
-                      <div style={{height:'1px',background:'rgba(0,0,0,.1)',margin:'0'}}/>
+                      <div style={{height:'1px',background:'rgba(0,0,0,.1)'}}/>
                       {btns.map((b,i)=><a key={i} href={b.url||'#'} target="_blank" rel="noopener noreferrer"
                         style={{display:'flex',alignItems:'center',justifyContent:'center',gap:5,
                           padding:'10px 12px',color:'#009de2',fontSize:13.5,fontWeight:500,

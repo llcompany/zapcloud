@@ -450,7 +450,14 @@ const executeCampaign = async (req, res) => {
           contactName: customer.name,
           waMessageId,
           type: 'TEMPLATE',
-          content: { templateName: template.name, templateBody: finalMessage },
+          content: {
+            templateName: template.name,
+            templateBody: finalMessage,
+            headerImageUrl: template.headerImageUrl || null,
+            buttons: (Array.isArray(template.components)
+              ? template.components.find(c=>String(c.type).toUpperCase()==='BUTTONS')?.buttons||[]
+              : []).map(b=>({text:b.text,type:b.type,url:b.url})),
+          },
           sentAt,
         });
       } catch (err) {

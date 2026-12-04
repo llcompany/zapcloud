@@ -195,6 +195,7 @@ model CrmCustomer {
   source          String    @default("manual") // manual, multipedidos, anotaai, etc.
   preferredDayOfWeek Int?   // dia da semana com mais pedidos: 0=domingo, 1=segunda, ..., 6=sábado
   topItem         String?   // nome do item mais pedido
+  neighborhood    String?   // bairro do cliente (capturado do endereço de entrega)
   externalId      String?   // ID no sistema de origem
   isActive        Boolean   @default(true)
   createdAt       DateTime  @default(now())

@@ -136,7 +136,7 @@ function buildMessage(template, customer) {
 // ─── Aplicar filtros de segmento ──────────────────────────────────────────────
 function buildFilter(wabaAccountId, segmentFilter) {
   const where = { wabaAccountId, isActive: true };
-  const { allCustomers, sourceFilter, daysInactive, minDaysInactive, maxDaysInactive, minOrders, maxOrders, minTicket, maxTicket, favoriteItem, tag, tags, preferredDay, topItem } = segmentFilter || {};
+  const { allCustomers, sourceFilter, daysInactive, minDaysInactive, maxDaysInactive, minOrders, maxOrders, minTicket, maxTicket, favoriteItem, tag, tags, preferredDay, topItem, neighborhoods } = segmentFilter || {};
 
   // Origem se aplica antes do atalho de "todos": permite disparar para
   // toda a base de uma origem específica (ex: todos de fidelidade_10x).
@@ -175,6 +175,7 @@ function buildFilter(wabaAccountId, segmentFilter) {
     where.preferredDayOfWeek = parseInt(preferredDay);
   }
   if (topItem)         where.topItem        = { contains: topItem, mode: 'insensitive' };
+  if (neighborhoods?.length) where.neighborhood = { in: neighborhoods };
 
   return where;
 }
@@ -272,7 +273,7 @@ const getSegmentOptions = async (req, res) => {
   try {
     const { wabaAccountId } = req.params;
 
-    const [sourceRows, tagRows] = await Promise.all([
+    const [sourceRows, tagRows, neighborhoodRows] = await Promise.all([
       prisma.crmCustomer.findMany({
         where: { wabaAccountId },
         select: { source: true },
@@ -282,12 +283,18 @@ const getSegmentOptions = async (req, res) => {
         where: { wabaAccountId, tags: { isEmpty: false } },
         select: { tags: true },
       }),
+      prisma.crmCustomer.findMany({
+        where: { wabaAccountId, neighborhood: { not: null } },
+        select: { neighborhood: true },
+        distinct: ['neighborhood'],
+      }),
     ]);
 
     const sources = sourceRows.map(r => r.source).filter(Boolean).sort();
     const tags = [...new Set(tagRows.flatMap(r => r.tags))].filter(Boolean).sort();
+    const neighborhoods = neighborhoodRows.map(r => r.neighborhood).filter(Boolean).sort();
 
-    res.json({ success: true, data: { sources, tags } });
+    res.json({ success: true, data: { sources, tags, neighborhoods } });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Erro ao buscar opções de segmentação.', error: err.message });
   }

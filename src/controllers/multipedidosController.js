@@ -88,6 +88,7 @@ async function receiveOrder(req, res) {
           preferredDayOfWeek,
           tags:           buildOrderTags(newTotal, existing.tags),
           source:         'multipedidos',
+          ...(customer.neighborhood ? { neighborhood: customer.neighborhood } : {}),
         },
       });
       console.log('[Multipedidos] Cliente atualizado: ' + phone + ' (pedido #' + newTotal + ')');
@@ -107,6 +108,7 @@ async function receiveOrder(req, res) {
           preferredDayOfWeek: new Date().getDay(),
           tags:           buildOrderTags(1, ['multipedidos']),
           source:         'multipedidos',
+          neighborhood:   customer.neighborhood || null,
           externalId:     String(order.id || ''),
         },
       });
@@ -210,6 +212,9 @@ function extractCustomer(body) {
            body.phone || body.telefone || body.celular || body.customer_phone || '',
     name:  c.name  || c.nome || c.customer_name ||
            body.name  || body.nome  || body.customer_name  || '',
+    neighborhood: c.bairro || c.neighborhood || c.district ||
+                  body.bairro || body.neighborhood ||
+                  c.endereco?.bairro || c.address?.neighborhood || c.address?.district || null,
   };
 }
 

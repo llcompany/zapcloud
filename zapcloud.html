@@ -2589,9 +2589,10 @@ function Campaigns({token,wabaId}){
   const [loading,setLoading]=useState(true);
   const [view,setView]=useState('list'); // list | create | detail
   const [selected,setSelected]=useState(null);
-  const [form,setForm]=useState({name:'',templateId:'',templateParams:[],sourceFilter:[],recipientLimit:'',segmentFilter:{allCustomers:false,daysInactive:'',minOrders:'',maxOrders:'',minTicket:'',maxTicket:'',preferredDay:'',topItem:'',tag:''}});
+  const [form,setForm]=useState({name:'',templateId:'',templateParams:[],sourceFilter:[],recipientLimit:'',segmentFilter:{allCustomers:false,daysInactive:'',minOrders:'',maxOrders:'',minTicket:'',maxTicket:'',preferredDay:'',topItem:'',tag:'',neighborhoods:[]}});
   const [sourceDropOpen,setSourceDropOpen]=useState(false);
-  const [segmentOptions,setSegmentOptions]=useState({sources:[],tags:[]});
+  const [neighborhoodDropOpen,setNeighborhoodDropOpen]=useState(false);
+  const [segmentOptions,setSegmentOptions]=useState({sources:[],tags:[],neighborhoods:[]});
   const [templates,setTemplates]=useState([]);
   const [preview,setPreview]=useState(null);
   const [testPhone,setTestPhone]=useState('');
@@ -2720,6 +2721,7 @@ function Campaigns({token,wabaId}){
     if(form.segmentFilter.preferredDay!=='') sf.preferredDay=parseInt(form.segmentFilter.preferredDay);
     if(form.segmentFilter.topItem.trim()) sf.topItem=form.segmentFilter.topItem.trim();
     if(form.segmentFilter.tag.trim()) sf.tag=form.segmentFilter.tag.trim();
+    if(form.segmentFilter.neighborhoods?.length) sf.neighborhoods=form.segmentFilter.neighborhoods;
     return sf;
   };
 
@@ -2746,7 +2748,7 @@ function Campaigns({token,wabaId}){
         headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},
         body:JSON.stringify({name:form.name,templateId:form.templateId,templateParams:form.templateParams,segmentFilter:sf,sourceFilter:buildSourceFilter(),recipientLimit:form.recipientLimit?parseInt(form.recipientLimit):null})});
       const d=await r.json();
-      if(d.success){load();setView('list');setForm({name:'',templateId:'',templateParams:[],sourceFilter:[],recipientLimit:'',segmentFilter:{allCustomers:false,daysInactive:'',minOrders:'',maxOrders:'',minTicket:'',maxTicket:'',preferredDay:'',topItem:'',tag:''}});setPreview(null);}
+      if(d.success){load();setView('list');setForm({name:'',templateId:'',templateParams:[],sourceFilter:[],recipientLimit:'',segmentFilter:{allCustomers:false,daysInactive:'',minOrders:'',maxOrders:'',minTicket:'',maxTicket:'',preferredDay:'',topItem:'',tag:'',neighborhoods:[]}});setPreview(null);}
       else alert('Erro: '+d.message);
     }catch(e){alert('Erro: '+e.message);}
     setSaving(false);
@@ -2910,6 +2912,38 @@ function Campaigns({token,wabaId}){
               );
             })()}
           </div>
+          {segmentOptions.neighborhoods.length>0&&<div style={{marginBottom:14,opacity:todos?.45:1,position:'relative'}}>
+            <label style={{fontSize:12,color:C.mt,display:'block',marginBottom:4}}>Bairros</label>
+            {(()=>{
+              const sel=form.segmentFilter.neighborhoods||[];
+              const toggle=(v)=>{setPreview(null);setForm(p=>({...p,segmentFilter:{...p.segmentFilter,neighborhoods:sel.includes(v)?sel.filter(x=>x!==v):[...sel,v]}}));};
+              const label=sel.length===0?'Todos os bairros':sel.length===1?sel[0]:`${sel.length} bairros selecionados`;
+              return(
+                <div style={{position:'relative'}}>
+                  <div onClick={()=>{if(!todos)setNeighborhoodDropOpen(p=>!p);}} style={{...inp2,display:'flex',justifyContent:'space-between',alignItems:'center',cursor:todos?'not-allowed':'pointer',color:sel.length?C.p:C.mt,fontWeight:sel.length?600:400,userSelect:'none'}}>
+                    <span>{label}</span>
+                    <span style={{fontSize:10,color:C.mt}}>{neighborhoodDropOpen?'▲':'▼'}</span>
+                  </div>
+                  {neighborhoodDropOpen&&!todos&&(
+                    <div style={{position:'absolute',top:'100%',left:0,right:0,background:'#fff',border:`1px solid ${C.br}`,borderRadius:12,boxShadow:'0 4px 16px rgba(0,0,0,0.10)',zIndex:99,maxHeight:220,overflowY:'auto',marginTop:4}}>
+                      {segmentOptions.neighborhoods.map(n=>(
+                        <label key={n} style={{display:'flex',alignItems:'center',gap:10,padding:'9px 14px',cursor:'pointer',background:sel.includes(n)?C.p+'12':'transparent',transition:'background .15s'}}
+                          onMouseEnter={e=>e.currentTarget.style.background=sel.includes(n)?C.p+'20':C.bg}
+                          onMouseLeave={e=>e.currentTarget.style.background=sel.includes(n)?C.p+'12':'transparent'}>
+                          <input type="checkbox" checked={sel.includes(n)} onChange={()=>toggle(n)} style={{width:15,height:15,accentColor:C.p,cursor:'pointer'}}/>
+                          <span style={{fontSize:13,color:sel.includes(n)?C.p:C.tx,fontWeight:sel.includes(n)?600:400}}>{n}</span>
+                        </label>
+                      ))}
+                      <div style={{padding:'8px 14px',borderTop:`1px solid ${C.br}`}}>
+                        <button onClick={()=>{setPreview(null);setForm(p=>({...p,segmentFilter:{...p.segmentFilter,neighborhoods:[]}}));setNeighborhoodDropOpen(false);}}
+                          style={{fontSize:11,color:C.mt,background:'none',border:'none',cursor:'pointer',padding:0}}>Limpar seleção</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>}
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,opacity:todos?.45:1,pointerEvents:todos?'none':'auto'}}>
             <div>
               <label style={{fontSize:12,color:C.mt,display:'block',marginBottom:4}}>Dias sem comprar (mín.)</label>

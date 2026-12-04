@@ -2631,7 +2631,7 @@ function Campaigns({token,wabaId}){
     try{
       const r=await fetch(`${API}/api/campaigns/${wabaId}/segment-options`,{headers:{Authorization:`Bearer ${token}`}});
       const d=await r.json();
-      if(d.success) setSegmentOptions({sources:d.data.sources||[],tags:d.data.tags||[]});
+      if(d.success) setSegmentOptions({sources:d.data.sources||[],tags:d.data.tags||[],neighborhoods:d.data.neighborhoods||[]});
     }catch(e){}
   };
 

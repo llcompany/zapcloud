@@ -7,9 +7,12 @@ const prisma = require('../utils/prisma');
  */
 async function getMetrics(req, res) {
   try {
-    // Pega a WabaAccount do usuário logado
+    // Pega a WabaAccount do usuário logado (suporta multi-empresa via query param)
+    const requestedId = req.query.wabaAccountId;
     const wabaAccount = await prisma.wabaAccount.findFirst({
-      where: { userId: req.user.id },
+      where: requestedId
+        ? { id: requestedId, userId: req.user.id }
+        : { userId: req.user.id },
       orderBy: { createdAt: 'asc' },
     });
 

@@ -19,6 +19,7 @@ const dashboardRoutes    = require('./routes/dashboard');
 const maintenanceRoutes  = require('./routes/maintenance');
 const brendiRoutes       = require('./routes/brendi');
 const reportRoutes       = require('./routes/reports');
+const notificationRoutes = require('./routes/notifications');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -87,7 +88,8 @@ app.use('/api/campaigns',    campaignRoutes);
 app.use('/api/wa-business',  waBusinessRoutes);
 app.use('/api/multipedidos', multipedidosRoutes);
 app.use('/api/dashboard',    dashboardRoutes);
-app.use('/api/reports',      reportRoutes);
+app.use('/api/reports',        reportRoutes);
+app.use('/api/notifications',  notificationRoutes);
 app.use('/internal',         maintenanceRoutes);
 app.use('/webhook/brendi',   brendiRoutes);
 

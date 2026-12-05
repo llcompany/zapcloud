@@ -1,6 +1,50 @@
 const prisma = require('../utils/prisma');
+const { broadcast } = require('../utils/notifications');
 
 let stats = { total: 0, lastAt: null, lastPayload: null };
+
+/**
+ * Verifica se o pedido recém-salvo pode ser atribuído a uma campanha e,
+ * se sim, transmite um evento SSE `new_sale` para todos os clientes conectados
+ * desta conta. Chamado de forma assíncrona (não bloqueia a resposta ao cardápio).
+ */
+async function checkConversionAndNotify({ wabaAccountId, crmCustomer, order, externalId }) {
+  try {
+    // Busca a campaign_execution mais recente que enviou mensagem para este cliente
+    // dentro da janela de atribuição de 720 horas (30 dias).
+    const execution = await prisma.campaignExecution.findFirst({
+      where: {
+        crmCustomerId: crmCustomer.id,
+        status: 'SENT',
+        sentAt: { gte: new Date(Date.now() - 720 * 60 * 60 * 1000) },
+      },
+      orderBy: { sentAt: 'desc' },
+      include: { campaign: { select: { name: true } } },
+    });
+
+    if (!execution) return; // pedido não atribuível a nenhuma campanha
+
+    const payload = {
+      type: 'new_sale',
+      wabaAccountId,
+      campaignId:   execution.campaignId,
+      campaignName: execution.campaign?.name || 'Campanha',
+      customerName: crmCustomer.name || 'Cliente',
+      customerPhone: crmCustomer.phone,
+      orderId:      externalId,
+      total:        order.total,
+      items:        order.items || [],
+      sentAt:       execution.sentAt,
+      occurredAt:   new Date().toISOString(),
+    };
+
+    broadcast(wabaAccountId, payload);
+    console.log(`[Notif] Venda atribuída à campanha "${payload.campaignName}" — R$${order.total.toFixed(2)} (${crmCustomer.phone})`);
+  } catch (err) {
+    // Nunca deixar que a notificação quebre o fluxo principal
+    console.error('[Notif] Erro ao verificar conversão:', err.message);
+  }
+}
 
 async function receiveOrder(req, res) {
   try {
@@ -145,6 +189,16 @@ async function receiveOrder(req, res) {
       });
     }
     console.log('[Multipedidos] Pedido salvo no historico: R$' + order.total.toFixed(2));
+
+    // Verifica atribuição a campanhas e notifica o dono da conta em tempo real (não bloqueia resposta)
+    if (!isReplay) {
+      checkConversionAndNotify({
+        wabaAccountId: wabaAccount.id,
+        crmCustomer,
+        order,
+        externalId,
+      }).catch(() => {}); // já tem try/catch interno; .catch() previne UnhandledRejection
+    }
 
     res.json({ success: true, message: 'Pedido processado com sucesso.' });
   } catch (err) {

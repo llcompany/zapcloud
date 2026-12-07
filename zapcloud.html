@@ -345,22 +345,29 @@ function Dashboard({onNavigate,token,wabaId}){
         ].map(({label,desc,key,cor})=>{
           const val=data?.[key]||0;
           const pct=Math.round((val/maxInativo)*100);
+          const potencial=val*(data?.ticketMedio||0);
           return <div key={key} style={{marginBottom:10}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
               <div>
                 <span style={{fontSize:13,fontWeight:500,color:C.tx}}>{label}</span>
                 <span style={{fontSize:11,color:C.mt,marginLeft:6}}>{desc}</span>
               </div>
-              <span style={{fontSize:18,fontWeight:700,color:cor.val}}>{loading?'—':val}</span>
+              <div style={{textAlign:'right'}}>
+                <span style={{fontSize:18,fontWeight:700,color:cor.val,display:'block'}}>{loading?'—':val}</span>
+                {!loading&&val>0&&<span style={{fontSize:11,color:C.mt}}>{fmtR(potencial)} na mesa</span>}
+              </div>
             </div>
             <div style={{height:6,borderRadius:3,background:C.br,marginTop:5}}>
               <div style={{height:6,borderRadius:3,background:cor.bar,width:`${pct}%`,transition:'width .4s'}}/>
             </div>
           </div>;
         })}
-        <div style={{borderTop:`1px solid ${C.br}`,marginTop:4,paddingTop:10,display:'flex',justifyContent:'space-between'}}>
+        <div style={{borderTop:`1px solid ${C.br}`,marginTop:4,paddingTop:10,display:'flex',justifyContent:'space-between',alignItems:'center'}}>
           <span style={{fontSize:12,color:C.mt}}>Total inativos</span>
-          <span style={{fontSize:13,fontWeight:600,color:C.tx}}>{loading?'—':totalInat} clientes</span>
+          <div style={{textAlign:'right'}}>
+            <span style={{fontSize:13,fontWeight:600,color:C.tx,display:'block'}}>{loading?'—':totalInat} clientes</span>
+            {!loading&&totalInat>0&&<span style={{fontSize:11,color:C.mt}}>{fmtR(totalInat*(data?.ticketMedio||0))} potencial total</span>}
+          </div>
         </div>
       </div>
 

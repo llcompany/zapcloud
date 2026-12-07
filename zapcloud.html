@@ -3353,7 +3353,7 @@ function Layout({user,token,onLogout}){
         </div>
         <span style={{fontWeight:800,fontSize:18,color:C.tx}}>ZapFood</span>
       </div>
-      {wabaAccounts.length>1&&<div style={{position:'relative',padding:'8px 12px',borderBottom:`1px solid ${C.br}`}}>
+      {wabaAccounts.length>0&&<div style={{position:'relative',padding:'8px 12px',borderBottom:`1px solid ${C.br}`}}>
         <button onClick={()=>setShowCompanyPicker(p=>!p)} style={{width:'100%',display:'flex',alignItems:'center',gap:8,padding:'8px 10px',borderRadius:10,border:`1px solid ${C.br}`,background:'#f8f9fa',cursor:'pointer',textAlign:'left'}}>
           <div style={{width:28,height:28,borderRadius:8,background:C.p+'22',display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0}}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={C.p} strokeWidth="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
@@ -3370,6 +3370,12 @@ function Layout({user,token,onLogout}){
               <div style={{width:8,height:8,borderRadius:'50%',background:a.id===wabaId?C.p:'transparent',border:`2px solid ${a.id===wabaId?C.p:C.mt}`,flexShrink:0}}/>
               <span style={{fontSize:12,fontWeight:a.id===wabaId?700:500,color:a.id===wabaId?C.p:C.tx,overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{a.displayName}</span>
             </button>)}
+            <button onClick={()=>{setPage('connect');setShowCompanyPicker(false);}} style={{width:'100%',display:'flex',alignItems:'center',gap:8,padding:'10px 12px',border:'none',borderTop:`1px solid ${C.br}`,background:'transparent',cursor:'pointer',textAlign:'left'}}>
+              <div style={{width:8,height:8,borderRadius:'50%',background:'transparent',border:`2px solid ${C.p}`,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>
+                <svg width="6" height="6" viewBox="0 0 24 24" fill="none" stroke={C.p} strokeWidth="3"><path d="M12 5v14M5 12h14"/></svg>
+              </div>
+              <span style={{fontSize:12,fontWeight:600,color:C.p}}>+ Adicionar estabelecimento</span>
+            </button>
           </div>
         </>}
       </div>}

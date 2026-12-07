@@ -1049,15 +1049,15 @@ function ConnectSuccess({title,sub,phone,name,onReset}){
 }
 
 /* ── Sub: API Oficial (Meta) — Embedded Signup real ── */
-function ConnectOficial({token,onBack}){
+function ConnectOficial({token,onBack,addNew}){
   const [status,setStatus]=useState('idle'); // idle | loading | success | error
   const [accounts,setAccounts]=useState([]);
   const [err,setErr]=useState('');
   const [fbReady,setFbReady]=useState(!!window.FB);
 
-  // Verifica se já tem conta conectada
+  // Verifica se já tem conta conectada (só quando não é fluxo de adicionar nova)
   useEffect(()=>{
-    if(!token)return;
+    if(!token||addNew)return;
     fetch(`${API}/api/meta/accounts`,{headers:{'Authorization':`Bearer ${token}`}})
       .then(r=>r.json()).then(d=>{
         if(d.success&&d.data?.length>0){setAccounts(d.data);setStatus('success');}
@@ -1358,10 +1358,10 @@ function ConnectBusiness({token,onBack}){
 }
 
 /* ── Principal: escolha do método ── */
-function Connect({token}){
-  const [method,setMethod]=useState(null); // null | 'oficial' | 'business'
+function Connect({token,addNew}){
+  const [method,setMethod]=useState(addNew?'oficial':null); // null | 'oficial' | 'business'
 
-  if(method==='oficial')   return <ConnectOficial  token={token} onBack={()=>setMethod(null)}/>;
+  if(method==='oficial')   return <ConnectOficial  token={token} addNew={addNew} onBack={()=>setMethod(null)}/>;
   if(method==='business')  return <ConnectBusiness token={token} onBack={()=>setMethod(null)}/>;
 
   return <div style={{padding:24,maxWidth:600,margin:'0 auto',overflowY:'auto',height:'100%'}}>
@@ -3309,6 +3309,7 @@ function Layout({user,token,onLogout}){
   const [wabaAccounts,setWabaAccounts]=useState([]);
   const [wabaId,setWabaId]=useState(null);
   const [showCompanyPicker,setShowCompanyPicker]=useState(false);
+  const [connectAddNew,setConnectAddNew]=useState(false);
   const [saleToasts,setSaleToasts]=useState([]);
   const esRef=useRef(null);
   const isCv=page==='conversations';
@@ -3370,7 +3371,7 @@ function Layout({user,token,onLogout}){
               <div style={{width:8,height:8,borderRadius:'50%',background:a.id===wabaId?C.p:'transparent',border:`2px solid ${a.id===wabaId?C.p:C.mt}`,flexShrink:0}}/>
               <span style={{fontSize:12,fontWeight:a.id===wabaId?700:500,color:a.id===wabaId?C.p:C.tx,overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{a.displayName}</span>
             </button>)}
-            <button onClick={()=>{setPage('connect');setShowCompanyPicker(false);}} style={{width:'100%',display:'flex',alignItems:'center',gap:8,padding:'10px 12px',border:'none',borderTop:`1px solid ${C.br}`,background:'transparent',cursor:'pointer',textAlign:'left'}}>
+            <button onClick={()=>{setConnectAddNew(true);setPage('connect');setShowCompanyPicker(false);}} style={{width:'100%',display:'flex',alignItems:'center',gap:8,padding:'10px 12px',border:'none',borderTop:`1px solid ${C.br}`,background:'transparent',cursor:'pointer',textAlign:'left'}}>
               <div style={{width:8,height:8,borderRadius:'50%',background:'transparent',border:`2px solid ${C.p}`,flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>
                 <svg width="6" height="6" viewBox="0 0 24 24" fill="none" stroke={C.p} strokeWidth="3"><path d="M12 5v14M5 12h14"/></svg>
               </div>
@@ -3380,7 +3381,7 @@ function Layout({user,token,onLogout}){
         </>}
       </div>}
       <nav style={{flex:1,padding:10}}>
-        {NAV.map(n=><button key={n.id} onClick={()=>setPage(n.id)}
+        {NAV.map(n=><button key={n.id} onClick={()=>{setPage(n.id);setConnectAddNew(false);}}
           style={{width:'100%',display:'flex',alignItems:'center',gap:11,padding:'10px 12px',borderRadius:12,border:'none',marginBottom:2,fontWeight:500,fontSize:13,background:page===n.id?C.p+'18':'transparent',color:page===n.id?C.dkk:C.mt,textAlign:'left'}}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={page===n.id?C.dkk:C.mt} strokeWidth="2"><path d={n.icon}/></svg>
           {n.label}
@@ -3416,7 +3417,7 @@ function Layout({user,token,onLogout}){
         {page==='relatorio'     &&<CampaignRelatorio token={token} wabaId={wabaId}/>}
         {page==='templates'     &&<Templates token={token} wabaId={wabaId}/>}
         {page==='contacts'      &&<Contacts token={token} wabaId={wabaId}/>}
-        {page==='connect'       &&<Connect token={token}/>}
+        {page==='connect'       &&<Connect token={token} addNew={connectAddNew}/>}
         {page==='integracoes'   &&<Integracoes token={token}/>}
         {page==='settings'      &&<Settings user={user}/>}
       </main>

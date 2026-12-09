@@ -278,7 +278,7 @@ const toLongLivedToken = async (token) => {
 const fetchPhoneInfo = async (phoneNumberId, accessToken) => {
   try {
     const r = await axios.get(`${META_BASE_URL}/${META_API_VERSION}/${phoneNumberId}`, {
-      params: { fields: 'display_phone_number,verified_name', access_token: accessToken },
+      params: { fields: 'display_phone_number,verified_name,status', access_token: accessToken },
     });
     return r.data;
   } catch (e) {
@@ -298,6 +298,25 @@ const subscribeAppToWaba = async (wabaId, accessToken) => {
     return true;
   } catch (e) {
     console.warn('[Embedded Signup] Subscribe falhou:', e.response?.data || e.message);
+    return false;
+  }
+};
+
+// Registra o número na Cloud API (sai de "Pendente" para "Conectado").
+// Best-effort: falha aqui não derruba o cadastro, só é logada.
+// PIN de 6 dígitos (verificação em duas etapas); configurável via WHATSAPP_REGISTER_PIN.
+const registerPhoneNumber = async (phoneNumberId, accessToken, currentStatus) => {
+  if (currentStatus === 'CONNECTED') return true;
+  try {
+    await axios.post(
+      `${META_BASE_URL}/${META_API_VERSION}/${phoneNumberId}/register`,
+      { messaging_product: 'whatsapp', pin: process.env.WHATSAPP_REGISTER_PIN || '123456' },
+      { params: { access_token: accessToken } }
+    );
+    console.log('[Embedded Signup] Número registrado na Cloud API:', phoneNumberId);
+    return true;
+  } catch (e) {
+    console.warn('[Embedded Signup] Register falhou:', phoneNumberId, e.response?.data?.error?.message || e.message);
     return false;
   }
 };
@@ -353,7 +372,10 @@ const embeddedSignup = async (req, res) => {
         account = await prisma.wabaAccount.create({ data: { userId: req.user.id, ...data } });
       }
 
-      // 4. Inscrever o app no WABA para receber webhooks
+      // 4. Registrar o número na Cloud API (evita ficar "Pendente")
+      await registerPhoneNumber(phoneNumberId, accessToken, phoneInfo.status);
+
+      // 5. Inscrever o app no WABA para receber webhooks
       const subscribed = await subscribeAppToWaba(wabaId, accessToken);
       if (subscribed !== account.webhookVerified) {
         account = await prisma.wabaAccount.update({
@@ -409,6 +431,9 @@ const embeddedSignup = async (req, res) => {
             },
           });
           savedAccounts.push(account);
+
+          // Registrar o número na Cloud API (evita ficar "Pendente")
+          await registerPhoneNumber(phone.id, accessToken, phone.status);
 
           // 5. Inscrever app para receber eventos deste WABA
           await subscribeAppToWaba(waba.id, accessToken);

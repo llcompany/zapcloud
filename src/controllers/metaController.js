@@ -323,7 +323,7 @@ const registerPhoneNumber = async (phoneNumberId, accessToken, currentStatus) =>
 
 const embeddedSignup = async (req, res) => {
   try {
-    const { code, accessToken: rawToken, phoneNumberId, wabaId } = req.body;
+    const { code, accessToken: rawToken, phoneNumberId, wabaId, replaceAccountId } = req.body;
 
     // Caso sessionInfoVersion:2 — phone_number_id e waba_id vêm do frontend,
     // idealmente acompanhados do `code` para gerar um token próprio da conta.
@@ -363,9 +363,29 @@ const embeddedSignup = async (req, res) => {
         accessToken,
         isActive: true,
       };
-      let account =
-        (await prisma.wabaAccount.findUnique({ where: { phoneNumberId } })) ||
-        (await prisma.wabaAccount.findUnique({ where: { wabaId } }));
+      let account = null;
+
+      // Troca de número: mantém a MESMA conta (CRM, campanhas, histórico e URL do
+      // webhook do Multipedidos), só atualiza número, WABA e token.
+      if (replaceAccountId) {
+        account = await prisma.wabaAccount.findFirst({
+          where: { id: replaceAccountId, userId: req.user.id },
+        });
+        if (!account) {
+          return res.status(404).json({ success: false, message: 'Conta a substituir não encontrada para este usuário.' });
+        }
+        // Evita colidir com outra conta que já usa o novo número/WABA
+        const conflict =
+          (await prisma.wabaAccount.findUnique({ where: { phoneNumberId } })) ||
+          (await prisma.wabaAccount.findUnique({ where: { wabaId } }));
+        if (conflict && conflict.id !== account.id) {
+          return res.status(409).json({ success: false, message: 'Esse número ou WABA já está vinculado a outra conta do ZapFood.' });
+        }
+      } else {
+        account =
+          (await prisma.wabaAccount.findUnique({ where: { phoneNumberId } })) ||
+          (await prisma.wabaAccount.findUnique({ where: { wabaId } }));
+      }
       if (account) {
         account = await prisma.wabaAccount.update({ where: { id: account.id }, data });
       } else {
@@ -373,7 +393,10 @@ const embeddedSignup = async (req, res) => {
       }
 
       // 4. Registrar o número na Cloud API (evita ficar "Pendente")
-      await registerPhoneNumber(phoneNumberId, accessToken, phoneInfo.status);
+      // (skipRegister: usar em números que já estão em uso — nunca re-registrar)
+      if (!req.body.skipRegister) {
+        await registerPhoneNumber(phoneNumberId, accessToken, phoneInfo.status);
+      }
 
       // 5. Inscrever o app no WABA para receber webhooks
       const subscribed = await subscribeAppToWaba(wabaId, accessToken);

@@ -214,29 +214,32 @@ function Dashboard({onNavigate,token,wabaId}){
     const i8=d.inativos8a15||0;
     const i16=d.inativos16a30||0;
     const i31=d.inativos31a60||0;
+    const i61=d.inativos60mais||0;
     const clientesNovos=d.clientesNovos30dias||0;
-    const perdidos=d.clientesPerdidos||0;
-    const saldo=clientesNovos-perdidos;
+    const perdidosMes=d.perdidosNoMes||0; // passaram de 60 dias sem comprar nos últimos 30 dias
+    const saldo=clientesNovos-perdidosMes;
     const varFat=d.variacaoFaturamento;
-    const varStr=varFat!==null?(varFat>0?`, um crescimento de ${varFat}% em relação à semana anterior`:(varFat<0?`, uma queda de ${Math.abs(varFat)}% em relação à semana anterior`:'')):'';
+    const estimado=d.fontePedidos==='clientes';
+    const varStr=(varFat!==null&&varFat!==undefined)?(varFat>0?`, um crescimento de ${varFat}% em relação aos 7 dias anteriores`:(varFat<0?`, uma queda de ${Math.abs(varFat)}% em relação aos 7 dias anteriores`:', o mesmo valor dos 7 dias anteriores')):'';
 
     const linhas=[];
     if(pedidos>0){
-      linhas.push(`Na última semana, sua pizzaria recebeu ${pedidos} pedido${pedidos!==1?'s':''}${fat?`, gerando ${fat}`:''}${varStr}.`);
+      linhas.push(`Nos últimos 7 dias, seu negócio ${estimado?'teve cerca de':'recebeu'} ${pedidos} pedido${pedidos!==1?'s':''}${fat?`, gerando ${estimado?'aproximadamente ':''}${fat}`:''}${varStr}.`);
       if(novos>0||existentes>0){
         linhas.push(`Desses ${pedidos} pedidos, ${novos} vieram de clientes novos e ${existentes} de clientes que já estavam na sua base. Ticket médio de ${ticket} por pedido.`);
       }
     } else {
-      linhas.push(`Ainda não há pedidos registrados esta semana.`);
+      linhas.push(`Ainda não há pedidos registrados nos últimos 7 dias.`);
     }
     const faixas=[];
-    if(i8>0) faixas.push(`${i8} clientes entre 8–15 dias sem comprar`);
-    if(i16>0) faixas.push(`${i16} entre 16–30 dias`);
-    if(i31>0) faixas.push(`${i31} há mais de um mês sem pedir`);
-    if(faixas.length>0) linhas.push(`Você tem ${faixas.join(', ')}.`);
-    if(clientesNovos>0||perdidos>0){
-      const saldoStr=saldo>0?`saldo positivo de +${saldo} cliente${saldo!==1?'s':''}`:saldo<0?`saldo negativo de ${saldo} cliente${Math.abs(saldo)!==1?'s':''}`:' saldo neutro';
-      linhas.push(`No mês, você ganhou ${clientesNovos} cliente${clientesNovos!==1?'s':''} novo${clientesNovos!==1?'s':''} e perdeu ${perdidos} que não voltaram em 60 dias — ${saldoStr} na base.`);
+    if(i8>0) faixas.push(`${i8} entre 8 e 15 dias sem comprar`);
+    if(i16>0) faixas.push(`${i16} entre 16 e 30 dias`);
+    if(i31>0) faixas.push(`${i31} entre 31 e 60 dias`);
+    if(i61>0) faixas.push(`${i61} há mais de 60 dias`);
+    if(faixas.length>0) linhas.push(`Seus clientes parados: ${faixas.join(', ')}.`);
+    if(clientesNovos>0||perdidosMes>0){
+      const saldoStr=saldo>0?`saldo positivo de +${saldo} cliente${saldo!==1?'s':''}`:saldo<0?`saldo negativo de ${Math.abs(saldo)} cliente${Math.abs(saldo)!==1?'s':''}`:'saldo neutro';
+      linhas.push(`Nos últimos 30 dias, ${clientesNovos} cliente${clientesNovos!==1?'s':''} fizeram o primeiro pedido e ${perdidosMes} passaram de 60 dias sem comprar — ${saldoStr} na base.`);
     }
     // sugestão
     let sugestao=null;
@@ -345,7 +348,7 @@ function Dashboard({onNavigate,token,wabaId}){
         ].map(({label,desc,key,cor})=>{
           const val=data?.[key]||0;
           const pct=Math.round((val/maxInativo)*100);
-          const potencial=val*(data?.ticketMedio||0);
+          const potencial=val*(data?.ticketMedio90||data?.ticketMedio||0);
           return <div key={key} style={{marginBottom:10}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
               <div>
@@ -366,7 +369,7 @@ function Dashboard({onNavigate,token,wabaId}){
           <span style={{fontSize:12,color:C.mt}}>Total inativos</span>
           <div style={{textAlign:'right'}}>
             <span style={{fontSize:13,fontWeight:600,color:C.tx,display:'block'}}>{loading?'—':totalInat} clientes</span>
-            {!loading&&totalInat>0&&<span style={{fontSize:11,color:C.mt}}>{fmtR(totalInat*(data?.ticketMedio||0))} potencial total</span>}
+            {!loading&&totalInat>0&&<span style={{fontSize:11,color:C.mt}}>{fmtR(totalInat*(data?.ticketMedio90||data?.ticketMedio||0))} potencial total</span>}
           </div>
         </div>
       </div>
@@ -378,10 +381,11 @@ function Dashboard({onNavigate,token,wabaId}){
         <div style={cardStyle}>
           <p style={{fontSize:13,fontWeight:600,color:C.tx,marginBottom:12}}>📣 Ações sugeridas</p>
           {[
-            {key:'inativos8a15',label:'Clientes 8–15d',desc:'Reativação antes que esfriem',bg:'#EF9F27',txt:'#412402'},
-            {key:'inativos16a30',label:'Clientes 16–30d',desc:'Oferecer desconto especial',bg:'#F0997B',txt:'#4A1B0C'},
-            {key:'inativos60mais',label:'Perdidos +60d',desc:'Última tentativa de recuperar',bg:'#F7C1C1',txt:'#791F1F'},
-          ].map(({key,label,desc,bg,txt})=>{
+            {key:'inativos8a15',label:'Clientes 8–15d',desc:'Reativação antes que esfriem',bg:'#EF9F27',txt:'#412402',minDays:8,maxDays:15},
+            {key:'inativos16a30',label:'Clientes 16–30d',desc:'Oferecer desconto especial',bg:'#F0997B',txt:'#4A1B0C',minDays:16,maxDays:30},
+            {key:'inativos31a60',label:'Clientes 31–60d',desc:'Oferta forte para reconquistar',bg:'#F09595',txt:'#501313',minDays:31,maxDays:60},
+            {key:'inativos60mais',label:'Perdidos +60d',desc:'Última tentativa de recuperar',bg:'#F7C1C1',txt:'#791F1F',minDays:61,maxDays:null},
+          ].map(({key,label,desc,bg,txt,minDays,maxDays})=>{
             const val=data?.[key]||0;
             if(!data||val===0) return null;
             return <div key={key} style={{display:'flex',alignItems:'center',gap:10,padding:'8px 10px',background:'#f9f9f9',borderRadius:10,marginBottom:6}}>
@@ -390,12 +394,12 @@ function Dashboard({onNavigate,token,wabaId}){
                 <p style={{fontSize:12,fontWeight:600,color:C.tx,marginBottom:1}}>{label}</p>
                 <p style={{fontSize:11,color:C.mt}}>{desc}</p>
               </div>
-              <button onClick={()=>onNavigate('campaigns')} style={{fontSize:11,padding:'4px 10px',background:bg,color:txt,border:'none',borderRadius:8,cursor:'pointer',fontWeight:600,whiteSpace:'nowrap'}}>
+              <button onClick={()=>onNavigate('campaigns',{prefill:{minDays,maxDays,sources:data?.origens||[]}})} style={{fontSize:11,padding:'4px 10px',background:bg,color:txt,border:'none',borderRadius:8,cursor:'pointer',fontWeight:600,whiteSpace:'nowrap'}}>
                 Disparar ↗
               </button>
             </div>;
           })}
-          {data&&(data.inativos8a15||0)===0&&(data.inativos16a30||0)===0&&(data.inativos60mais||0)===0&&
+          {data&&(data.inativos8a15||0)===0&&(data.inativos16a30||0)===0&&(data.inativos31a60||0)===0&&(data.inativos60mais||0)===0&&
             <p style={{fontSize:12,color:C.mt,textAlign:'center',padding:'8px 0'}}>Nenhuma ação necessária agora 🎉</p>}
         </div>
 
@@ -404,9 +408,9 @@ function Dashboard({onNavigate,token,wabaId}){
           <p style={{fontSize:13,fontWeight:600,color:C.tx,marginBottom:12}}>Crescimento da base</p>
           <div style={{display:'flex',gap:0}}>
             {[
-              {label:'novos este mês',val:`+${fmt(data?.clientesNovos30dias||0)}`,col:'#0F6E56'},
-              {label:'perdidos (+60d)',val:`-${fmt(data?.clientesPerdidos||0)}`,col:'#A32D2D'},
-              {label:'saldo líquido',val:(()=>{const s=(data?.clientesNovos30dias||0)-(data?.clientesPerdidos||0);return(s>0?'+':'')+s;})(),col:(data?.clientesNovos30dias||0)>=(data?.clientesPerdidos||0)?'#0F6E56':'#A32D2D'},
+              {label:'novos nos últimos 30 dias',val:`+${fmt(data?.clientesNovos30dias||0)}`,col:'#0F6E56'},
+              {label:'passaram de 60 dias sem comprar',val:`-${fmt(data?.perdidosNoMes||0)}`,col:'#A32D2D'},
+              {label:'saldo líquido',val:(()=>{const s=(data?.clientesNovos30dias||0)-(data?.perdidosNoMes||0);return(s>0?'+':'')+s;})(),col:(data?.clientesNovos30dias||0)>=(data?.perdidosNoMes||0)?'#0F6E56':'#A32D2D'},
             ].map((item,i)=><div key={i} style={{flex:1,textAlign:'center',borderRight:i<2?`1px solid ${C.br}`:'none',padding:'0 8px'}}>
               <p style={{fontSize:22,fontWeight:700,color:loading?C.mt:item.col}}>{loading?'—':item.val}</p>
               <p style={{fontSize:11,color:C.mt,marginTop:3}}>{item.label}</p>
@@ -2711,12 +2715,28 @@ function CampaignReport({campaign,onClose,onRefresh,refreshing,onPause,pausing,o
 }
 
 /* ══════════════════════════ CAMPANHAS ══════════════════════════ */
-function Campaigns({token,wabaId}){
+function Campaigns({token,wabaId,prefill,onPrefillUsed}){
   const [campaigns,setCampaigns]=useState([]);
   const [loading,setLoading]=useState(true);
   const [view,setView]=useState('list'); // list | create | detail
   const [selected,setSelected]=useState(null);
-  const [form,setForm]=useState({name:'',templateId:'',templateParams:[],sourceFilter:[],recipientLimit:'',segmentFilter:{allCustomers:false,daysInactive:'',minOrders:'',maxOrders:'',minTicket:'',maxTicket:'',preferredDay:'',topItem:'',tag:'',neighborhoods:[]}});
+  const emptyForm=()=>({name:'',templateId:'',templateParams:[],sourceFilter:[],recipientLimit:'',segmentFilter:{allCustomers:false,daysInactive:'',maxDaysInactive:'',minOrders:'',maxOrders:'',minTicket:'',maxTicket:'',preferredDay:'',topItem:'',tag:'',neighborhoods:[]}});
+  const [form,setForm]=useState(emptyForm);
+  const [autoPreview,setAutoPreview]=useState(false);
+
+  // Vindo dos botões "Disparar" do dashboard: abre o formulário já com a faixa de dias e as
+  // origens do card, e calcula o alcance, para bater com o número que o usuário clicou.
+  useEffect(()=>{
+    if(!prefill)return;
+    const f=emptyForm();
+    f.sourceFilter=prefill.sources||[];
+    f.segmentFilter.daysInactive=prefill.minDays!=null?String(prefill.minDays):'';
+    f.segmentFilter.maxDaysInactive=prefill.maxDays!=null?String(prefill.maxDays):'';
+    setForm(f);setPreview(null);setView('create');setAutoPreview(true);
+    onPrefillUsed&&onPrefillUsed();
+  },[prefill]);
+  // Roda depois que o formulário preenchido já está no estado (evita calcular com filtro velho)
+  useEffect(()=>{ if(autoPreview){ setAutoPreview(false); doPreview(); } },[autoPreview]);
   const [sourceDropOpen,setSourceDropOpen]=useState(false);
   const [neighborhoodDropOpen,setNeighborhoodDropOpen]=useState(false);
   const [segmentOptions,setSegmentOptions]=useState({sources:[],tags:[],neighborhoods:[]});
@@ -2840,7 +2860,9 @@ function Campaigns({token,wabaId}){
   const buildSegment=()=>{
     if(form.segmentFilter.allCustomers) return {allCustomers:true};
     const sf={};
-    if(form.segmentFilter.daysInactive) sf.daysInactive=form.segmentFilter.daysInactive;
+    // Dias sem comprar: "de" e "até", inclusivos, em dias inteiros (0 é válido)
+    if(form.segmentFilter.daysInactive!=='') sf.minDaysInactive=form.segmentFilter.daysInactive;
+    if(form.segmentFilter.maxDaysInactive!=='') sf.maxDaysInactive=form.segmentFilter.maxDaysInactive;
     if(form.segmentFilter.minOrders) sf.minOrders=form.segmentFilter.minOrders;
     if(form.segmentFilter.maxOrders) sf.maxOrders=form.segmentFilter.maxOrders;
     if(form.segmentFilter.minTicket) sf.minTicket=form.segmentFilter.minTicket;
@@ -2875,7 +2897,7 @@ function Campaigns({token,wabaId}){
         headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},
         body:JSON.stringify({name:form.name,templateId:form.templateId,templateParams:form.templateParams,segmentFilter:sf,sourceFilter:buildSourceFilter(),recipientLimit:form.recipientLimit?parseInt(form.recipientLimit):null})});
       const d=await r.json();
-      if(d.success){load();setView('list');setForm({name:'',templateId:'',templateParams:[],sourceFilter:[],recipientLimit:'',segmentFilter:{allCustomers:false,daysInactive:'',minOrders:'',maxOrders:'',minTicket:'',maxTicket:'',preferredDay:'',topItem:'',tag:'',neighborhoods:[]}});setPreview(null);}
+      if(d.success){load();setView('list');setForm(emptyForm());setPreview(null);}
       else alert('Erro: '+d.message);
     }catch(e){alert('Erro: '+e.message);}
     setSaving(false);
@@ -3073,8 +3095,14 @@ function Campaigns({token,wabaId}){
           </div>}
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,opacity:todos?.45:1,pointerEvents:todos?'none':'auto'}}>
             <div>
-              <label style={{fontSize:12,color:C.mt,display:'block',marginBottom:4}}>Dias sem comprar (mín.)</label>
-              <input type="number" disabled={todos} value={form.segmentFilter.daysInactive} onChange={e=>setForm(p=>({...p,segmentFilter:{...p.segmentFilter,daysInactive:e.target.value}}))} placeholder="Ex: 7" style={inp2}/>
+              <label style={{fontSize:12,color:C.mt,display:'block',marginBottom:4}}>Dias sem comprar (de)</label>
+              <input type="number" min="0" disabled={todos} value={form.segmentFilter.daysInactive} onChange={e=>setForm(p=>({...p,segmentFilter:{...p.segmentFilter,daysInactive:e.target.value}}))} placeholder="Ex: 16" style={inp2}/>
+            </div>
+            <div>
+              <label style={{fontSize:12,color:C.mt,display:'block',marginBottom:4}}>Dias sem comprar (até)</label>
+              <input type="number" min="0" disabled={todos} value={form.segmentFilter.maxDaysInactive} onChange={e=>setForm(p=>({...p,segmentFilter:{...p.segmentFilter,maxDaysInactive:e.target.value}}))} placeholder="Ex: 30 (vazio = sem limite)" style={inp2}/>
+              {form.segmentFilter.daysInactive!==''&&form.segmentFilter.maxDaysInactive!==''&&Number(form.segmentFilter.maxDaysInactive)<Number(form.segmentFilter.daysInactive)&&
+                <p style={{fontSize:11,color:'#A32D2D',marginTop:4}}>O "até" precisa ser maior ou igual ao "de".</p>}
             </div>
             <div>
               <label style={{fontSize:12,color:C.mt,display:'block',marginBottom:4}}>Pedidos mínimos</label>
@@ -3442,6 +3470,9 @@ function Layout({user,token,onLogout}){
   const [wabaId,setWabaId]=useState(null);
   const [showCompanyPicker,setShowCompanyPicker]=useState(false);
   const [connectAddNew,setConnectAddNew]=useState(false);
+  // Preenchimento vindo do dashboard (botões "Disparar"): faixa de dias + origens
+  const [campaignPrefill,setCampaignPrefill]=useState(null);
+  const goTo=(p,opts)=>{ if(p==='campaigns'&&opts?.prefill)setCampaignPrefill(opts.prefill); setConnectAddNew(false); setPage(p); };
   const [saleToasts,setSaleToasts]=useState([]);
   const esRef=useRef(null);
   const isCv=page==='conversations';
@@ -3542,10 +3573,10 @@ function Layout({user,token,onLogout}){
         </div>
       </header>
       <main style={{flex:1,minHeight:0,overflow:isCv?'hidden':'auto'}}>
-        {page==='dashboard'     &&<Dashboard onNavigate={setPage} token={token} wabaId={wabaId}/>}
+        {page==='dashboard'     &&<Dashboard onNavigate={goTo} token={token} wabaId={wabaId}/>}
         {page==='conversations' &&<Conversations token={token} wabaId={wabaId}/>}
         {page==='crm'           &&<CRM token={token} wabaId={wabaId}/>}
-        {page==='campaigns'     &&<Campaigns token={token} wabaId={wabaId}/>}
+        {page==='campaigns'     &&<Campaigns token={token} wabaId={wabaId} prefill={campaignPrefill} onPrefillUsed={()=>setCampaignPrefill(null)}/>}
         {page==='relatorio'     &&<CampaignRelatorio token={token} wabaId={wabaId}/>}
         {page==='templates'     &&<Templates token={token} wabaId={wabaId}/>}
         {page==='contacts'      &&<Contacts token={token} wabaId={wabaId}/>}

@@ -1,0 +1,43 @@
+# Pendências do ZapFood
+
+## 1. Renovação automática de token (não depender de refazer a cada 60 dias)
+
+**Problema:** nas contas conectadas manualmente (token gerado no Graph Explorer e trocado por token longo no `embeddedSignup`), o token dura cerca de 60 dias. Quando expira, os envios falham com erro de token e alguém precisa colocar um novo à mão.
+
+**Contas afetadas (conectadas manualmente):**
+- Alex Furtado (Grano & Afecto) — conectado em dez/2026
+- Roda Pizza Araldi — a conectar
+- Forest Burger (troca para o +55 47 9134-5493, WABA 452853627911827) — trocado em 10/12/2026; token vence por volta de 08/02/2027
+
+**Ideias para resolver (escolher uma):**
+1. Usar token de **usuário do sistema** (Gerenciador de Negócios → Configurações do negócio → Usuários do sistema), gerado **sem expiração**, com acesso à WABA do cliente. Nenhuma renovação necessária. Exige ser administrador do negócio.
+2. Aviso automático no ZapFood quando o token estiver perto de vencer (ex.: checar `debug_token` da Meta e mostrar alerta no dashboard 7 dias antes).
+3. Botão "Atualizar token" na tela Conectar WhatsApp, usando a rota `updateWabaToken` que já existe no `metaController.js` (conferir se já há botão na interface).
+4. Corrigir o popup do Embedded Signup (FB.login) para o cadastro automático voltar a funcionar e gerar o token de negócio.
+
+**Sintoma quando vencer:** erro (#190) / "token expirado" no envio de teste ou de campanha.
+
+## 1b. Coexistência (número no app do celular + ZapFood ao mesmo tempo)
+
+**Contexto:** a maioria dos restaurantes usa o número do dia a dia só no aplicativo WhatsApp Business. Registrar via `/register` tira o número do app, então não serve. Caso Forest (+55 47 9134-5493): envio de teste deu erro #133010 (número não registrado na Cloud API); conta já trocada no ZapFood, mas **não disparar** até resolver.
+
+**O que precisa ser desenvolvido:**
+1. Embedded Signup com `featureType: whatsapp_business_app_onboarding` (cliente escaneia QR no celular). Exige o popup FB.login funcionando e a configuração de Embedded Signup no app Meta.
+2. Webhook `smb_message_echoes` (mensagens enviadas pelo celular depois do cadastro) e `smb_app_state_sync` / histórico de contatos, tratados no `webhookController`, para a aba Conversas mostrar tudo.
+3. Nunca chamar `/register` em número de coexistência; manter o número ativo no app.
+
+**A verificar com a Meta:** disponibilidade no Brasil, requisitos de Tech Provider / revisão do app, e se um número que já está numa WABA pode entrar em coexistência ou precisa ser removido antes.
+
+**Decisão (10/12/2026) para a Forest:** não misturar. Eles vão usar um **chip novo** só para o ZapFood (API oficial) e manter o +55 47 9134-5493 no aplicativo. Quando o chip novo estiver pronto: pegar Phone Number ID e WABA ID e refazer a troca com `replaceAccountId: c94357c6-e97f-423b-83e0-127bb028bf32` (mantém histórico). Até lá, a conta da Forest no ZapFood aponta para o +55 47 9134-5493, que NÃO envia pela API: não disparar.
+
+## 2. Aviso na campanha sobre origem dos contatos
+O alcance de "dias sem comprar" inclui clientes de todas as origens (importados + Multipedidos), enquanto o dashboard conta só Multipedidos. Avaliar um aviso "inclui clientes de todas as origens" na tela de campanha.
+
+## 3. Faturamento parado no dashboard
+Aguardando validar com os clientes quantos dias sem comprar devem contar como "parado" (sugestão: 16 a 60 dias), com ticket médio dos últimos 90 dias.
+
+## 4. Faturamento semanal — RESOLVIDO (aguardando deploy e conferência)
+Dashboard agora usa a tabela `CustomerOrder` (pedidos reais). Se a conta não tiver histórico de pedidos cobrindo os últimos 7 dias, cai para estimativa por cliente e sinaliza `fontePedidos: 'clientes'`. Faixas de dias, dashboard, campanhas e CRM usam a mesma regra (`src/utils/customerSegments.js`). Conferir com `node conferir-dashboard.js` depois do deploy.
+
+## 5. Templates por WABA
+Ao trocar de número para outra WABA (caso Forest), os templates da conta antiga não existem na nova. É preciso recriar e aprovar. Avaliar um recurso para reenviar os templates existentes para a WABA nova.

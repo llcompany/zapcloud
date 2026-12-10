@@ -7,6 +7,7 @@ const {
   publicBaseUrl,
   trackingUrlFor,
 } = require('../utils/templateVars');
+const { lastOrderRange, readDaysFilter } = require('../utils/customerSegments');
 
 const META_BASE_URL = process.env.META_BASE_URL || 'https://graph.facebook.com';
 const META_API_VERSION = process.env.META_API_VERSION || 'v19.0';
@@ -159,11 +160,12 @@ function buildFilter(wabaAccountId, segmentFilter) {
   // "todos" significa exatamente os clientes que o usuário vê listados.
   if (allCustomers) return where;
 
-  // Usa lastOrderAt para calcular dias dinamicamente (daysSinceOrder no banco fica obsoleto)
-  const now = Date.now();
-  if (daysInactive)    where.lastOrderAt = { ...where.lastOrderAt, lte: new Date(now - parseInt(daysInactive) * 86400000) };
-  if (minDaysInactive) where.lastOrderAt = { ...where.lastOrderAt, lte: new Date(now - parseInt(minDaysInactive) * 86400000) };
-  if (maxDaysInactive) where.lastOrderAt = { ...where.lastOrderAt, gte: new Date(now - parseInt(maxDaysInactive) * 86400000) };
+  // "Dias sem comprar" em dias inteiros, inclusivo nas duas pontas (de..até).
+  // Mesma função do dashboard (utils/customerSegments): os números sempre batem.
+  // daysInactive é o nome antigo de minDaysInactive (campanhas já salvas).
+  const { min: minDays, max: maxDays } = readDaysFilter({ daysInactive, minDaysInactive, maxDaysInactive });
+  const lastOrderFilter = lastOrderRange(minDays, maxDays);
+  if (lastOrderFilter) where.lastOrderAt = lastOrderFilter;
   if (minOrders)       where.totalOrders    = { ...where.totalOrders, gte: parseInt(minOrders) };
   if (maxOrders)       where.totalOrders    = { ...where.totalOrders, lte: parseInt(maxOrders) };
   if (minTicket)       where.averageTicket  = { ...where.averageTicket, gte: parseFloat(minTicket) };
@@ -1152,4 +1154,4 @@ const getCampaignConverters = async (req, res) => {
   }
 };
 
-module.exports = { listCampaigns, createCampaign, previewSegment, getSegmentOptions, executeCampaign, getCampaign, testSend, trackClick, getCampaignConversions, getCampaignReport, getCampaignSpeedReport, getCampaignRecurrenceReport, pauseCampaign, resumeCampaign, forceCompleteCampaign, getCampaignConverters, deleteReportSnapshot };
+module.exports = { buildFilter, listCampaigns, createCampaign, previewSegment, getSegmentOptions, executeCampaign, getCampaign, testSend, trackClick, getCampaignConversions, getCampaignReport, getCampaignSpeedReport, getCampaignRecurrenceReport, pauseCampaign, resumeCampaign, forceCompleteCampaign, getCampaignConverters, deleteReportSnapshot };

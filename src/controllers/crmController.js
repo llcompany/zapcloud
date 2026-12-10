@@ -1,5 +1,6 @@
 
 const prisma = require('../utils/prisma');
+const { lastOrderRange } = require('../utils/customerSegments');
 
 // ─── Listar clientes com filtros de segmentação ───────────────────────────────
 const listCustomers = async (req, res) => {
@@ -18,7 +19,10 @@ const listCustomers = async (req, res) => {
     if (minOrders) where.totalOrders = { ...where.totalOrders, gte: parseInt(minOrders) };
     if (maxOrders) where.totalOrders = { ...where.totalOrders, lte: parseInt(maxOrders) };
     if (minTicket)  where.averageTicket = { gte: parseFloat(minTicket) };
-    if (daysInactive) where.daysSinceOrder = { gte: parseInt(daysInactive) };
+    // "Dias sem comprar" calculado a partir de lastOrderAt (a coluna daysSinceOrder fica
+    // desatualizada). Mesma regra de dias inteiros do dashboard e das campanhas.
+    const daysRange = lastOrderRange(daysInactive, null);
+    if (daysRange) where.AND = [...(where.AND || []), { lastOrderAt: daysRange }];
     if (tag) where.tags = { has: tag };
     if (source) where.source = source;
     // Filtro por data — intervalo fromDate→toDate ou dia único orderDate
@@ -153,15 +157,18 @@ const importCustomers = async (req, res) => {
 const getMetrics = async (req, res) => {
   try {
     const { wabaAccountId } = req.params;
-    const now = new Date();
+    const now = Date.now();
+    // Mesma regra de dias inteiros do dashboard e das campanhas; isActive igual à lista do CRM.
+    // Ativo = até N dias sem comprar; inativo = mais de N dias (N+1 em diante).
+    const base = { wabaAccountId, isActive: true };
 
     const [total, active7, active30, inactive7, inactive30, topSpenders] = await Promise.all([
-      prisma.crmCustomer.count({ where: { wabaAccountId } }),
-      prisma.crmCustomer.count({ where: { wabaAccountId, lastOrderAt: { gte: new Date(now - 7 * 86400000) } } }),
-      prisma.crmCustomer.count({ where: { wabaAccountId, lastOrderAt: { gte: new Date(now - 30 * 86400000) } } }),
-      prisma.crmCustomer.count({ where: { wabaAccountId, lastOrderAt: { lt: new Date(now - 7 * 86400000) } } }),
-      prisma.crmCustomer.count({ where: { wabaAccountId, lastOrderAt: { lt: new Date(now - 30 * 86400000) } } }),
-      prisma.crmCustomer.findMany({ where: { wabaAccountId }, orderBy: { totalSpent: 'desc' }, take: 5 }),
+      prisma.crmCustomer.count({ where: base }),
+      prisma.crmCustomer.count({ where: { ...base, lastOrderAt: lastOrderRange(null, 7, now) } }),
+      prisma.crmCustomer.count({ where: { ...base, lastOrderAt: lastOrderRange(null, 30, now) } }),
+      prisma.crmCustomer.count({ where: { ...base, lastOrderAt: lastOrderRange(8, null, now) } }),
+      prisma.crmCustomer.count({ where: { ...base, lastOrderAt: lastOrderRange(31, null, now) } }),
+      prisma.crmCustomer.findMany({ where: base, orderBy: { totalSpent: 'desc' }, take: 5 }),
     ]);
 
     res.json({ success: true, data: { total, active7, active30, inactive7, inactive30, topSpenders } });

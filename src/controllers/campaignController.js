@@ -135,6 +135,7 @@ function buildMessage(template, customer) {
 }
 
 // ─── Aplicar filtros de segmento ──────────────────────────────────────────────
+const MAX_SELECTED_IDS = 20000; // limite de parâmetros por consulta no Postgres
 function buildFilter(wabaAccountId, segmentFilter) {
   const where = { wabaAccountId, isActive: true };
   const { allCustomers, sourceFilter, daysInactive, minDaysInactive, maxDaysInactive, minOrders, maxOrders, minTicket, maxTicket, favoriteItem, tag, tags, preferredDay, topItem, neighborhoods } = segmentFilter || {};
@@ -153,6 +154,21 @@ function buildFilter(wabaAccountId, segmentFilter) {
     } else if (typeof sf === 'string') {
       where.source = sf;
     }
+  }
+
+  // Seleção manual de destinatários (lista da tela de campanha). Vale mesmo com "todos os
+  // clientes", por isso entra antes do atalho abaixo:
+  //  - includedCustomerIds: SÓ estes (lista vazia = ninguém)
+  //  - excludedCustomerIds: todos do filtro, EXCETO estes
+  const included = Array.isArray(segmentFilter?.includedCustomerIds) ? segmentFilter.includedCustomerIds.map(String) : null;
+  const excluded = Array.isArray(segmentFilter?.excludedCustomerIds) ? segmentFilter.excludedCustomerIds.map(String) : [];
+  if ((included && included.length > MAX_SELECTED_IDS) || excluded.length > MAX_SELECTED_IDS) {
+    throw new Error(`Seleção manual muito grande (máximo ${MAX_SELECTED_IDS} clientes). Ajuste os filtros em vez de marcar um a um.`);
+  }
+  if (included || excluded.length) {
+    where.id = {};
+    if (included) where.id.in = included;
+    if (excluded.length) where.id.notIn = excluded;
   }
 
   // "Todos os clientes" descarta o restante da segmentação.
@@ -268,6 +284,55 @@ const previewSegment = async (req, res) => {
   }
 };
 
+// ─── Lista de destinatários do segmento (nome, telefone, histórico) ──────────
+// Mostra TODOS que o filtro atinge, sem aplicar a seleção manual: o frontend controla
+// os checkboxes e envia depois includedCustomerIds / excludedCustomerIds.
+const listRecipients = async (req, res) => {
+  try {
+    const { wabaAccountId } = req.params;
+    const { segmentFilter, sourceFilter, search } = req.body;
+    const page  = Math.max(1, parseInt(req.body.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.body.limit) || 50));
+
+    // Remove qualquer seleção manual vinda no filtro: a lista é sempre o segmento completo
+    const { includedCustomerIds, excludedCustomerIds, ...cleanFilter } = segmentFilter || {};
+    const where = buildFilter(wabaAccountId, { ...cleanFilter, sourceFilter: sourceFilter || cleanFilter.sourceFilter || null });
+
+    const term = String(search || '').trim();
+    if (term) {
+      const digits = term.replace(/\D/g, '');
+      const or = [{ name: { contains: term, mode: 'insensitive' } }];
+      if (digits) or.push({ phone: { contains: digits } });
+      where.AND = [...(where.AND || []), { OR: or }];
+    }
+
+    const [total, rows] = await Promise.all([
+      prisma.crmCustomer.count({ where }),
+      prisma.crmCustomer.findMany({
+        where,
+        orderBy: [{ name: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        select: { id: true, name: true, phone: true, lastOrderAt: true, totalOrders: true, averageTicket: true },
+      }),
+    ]);
+
+    const now = Date.now();
+    const items = rows.map(c => ({
+      id: c.id,
+      name: c.name || '',
+      phone: c.phone,
+      totalOrders: c.totalOrders,
+      averageTicket: c.averageTicket,
+      daysSinceOrder: c.lastOrderAt ? Math.floor((now - new Date(c.lastOrderAt).getTime()) / 86400000) : null,
+    }));
+
+    res.json({ success: true, data: { total, page, limit, items } });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Erro ao listar destinatários.', error: err.message });
+  }
+};
+
 // ─── Opções de segmentação (origens e tags reais da base do tenant) ──────────
 // O formulário de campanha monta os filtros a partir daqui — nunca de listas
 // fixas no frontend, que vazariam nomes de segmentos de uma empresa para outra.
@@ -349,7 +414,7 @@ const executeCampaign = async (req, res) => {
 
     // Busca clientes do segmento (a origem gravada na campanha entra no filtro)
     const where = buildFilter(wabaAccountId, { ...(campaign.segmentFilter || {}), sourceFilter: campaign.sourceFilter || campaign.segmentFilter?.sourceFilter || null });
-    const allCustomers = await prisma.crmCustomer.findMany({ where });
+    const allCustomers = await prisma.crmCustomer.findMany({ where, orderBy: { id: "asc" } }); // ordem fixa: lotes e limite de envio não podem embaralhar entre chamadas
     const customers = campaign.recipientLimit ? allCustomers.slice(0, campaign.recipientLimit) : allCustomers;
 
     // Custo estimado a partir do preço por conversa do template
@@ -1154,4 +1219,4 @@ const getCampaignConverters = async (req, res) => {
   }
 };
 
-module.exports = { buildFilter, listCampaigns, createCampaign, previewSegment, getSegmentOptions, executeCampaign, getCampaign, testSend, trackClick, getCampaignConversions, getCampaignReport, getCampaignSpeedReport, getCampaignRecurrenceReport, pauseCampaign, resumeCampaign, forceCompleteCampaign, getCampaignConverters, deleteReportSnapshot };
+module.exports = { buildFilter, listRecipients, listCampaigns, createCampaign, previewSegment, getSegmentOptions, executeCampaign, getCampaign, testSend, trackClick, getCampaignConversions, getCampaignReport, getCampaignSpeedReport, getCampaignRecurrenceReport, pauseCampaign, resumeCampaign, forceCompleteCampaign, getCampaignConverters, deleteReportSnapshot };

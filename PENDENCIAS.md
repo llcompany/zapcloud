@@ -41,3 +41,14 @@ Dashboard agora usa a tabela `CustomerOrder` (pedidos reais). Se a conta não ti
 
 ## 5. Templates por WABA
 Ao trocar de número para outra WABA (caso Forest), os templates da conta antiga não existem na nova. É preciso recriar e aprovar. Avaliar um recurso para reenviar os templates existentes para a WABA nova.
+
+## 6. Varios numeros no mesmo WABA (12/12/2026)
+- `wabaId` deixou de ser unico (schema + indice no banco de producao, projeto Supabase `segajnmtdlayrkzuvexc`, schema `zapcloud`).
+- Roda Araldi (+55 47 6429-4671, phoneNumberId 1504940342695405) compartilha o WABA 1115333537712264 com a Araldi Pizzaria - Delivery. Conectada em 12/12/2026 via chamada manual. Token de ~60 dias: renovar por volta de 10/02/2027.
+- Pendente: colar o webhook da Roda no painel do Multipedidos e testar envio.
+- Alterar o banco: sempre no projeto `segajnmtdlayrkzuvexc` (o outro projeto Supabase `wkrhvhzifaqevdhijkwv` e antigo, nao e o de producao).
+
+## 7. Conta duplicada "Forest Burger" (login do Murilo)
+- Era recriada a cada deploy por um bloco de correcao no server.js (removido). Apagar a conta vazia "Forest Burger" (phoneNumberId 1274171199105136) no banco depois do deploy, confirmando antes que esta sem dados.
+- Revogar o token do Forest que estava escrito no codigo.
+- Trocar a senha do banco (apareceu em conversa) e atualizar DATABASE_URL no Railway.

@@ -41,7 +41,7 @@ enum Role {
 model WabaAccount {
   id              String   @id @default(uuid())
   userId          String
-  wabaId          String   @unique
+  wabaId          String   // vários números (phoneNumberId) podem compartilhar o mesmo WABA
   phoneNumberId   String   @unique
   phoneNumber     String?
   displayName     String
@@ -60,6 +60,7 @@ model WabaAccount {
   crmCustomers CrmCustomer[]
   campaigns   Campaign[]
 
+  @@index([wabaId])
   @@map("waba_accounts")
 }
 

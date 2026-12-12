@@ -112,10 +112,10 @@ const handleCallback = async (req, res) => {
 
         for (const phone of phones) {
           const account = await prisma.wabaAccount.upsert({
-            where: { wabaId: waba.id },
+            where: { phoneNumberId: phone.id },
             update: {
               accessToken,
-              phoneNumberId: phone.id,
+              wabaId: waba.id,
               displayName: phone.display_phone_number || phone.verified_name,
               isActive: true,
             },
@@ -337,7 +337,7 @@ const embeddedSignup = async (req, res) => {
       } else {
         const existing =
           (await prisma.wabaAccount.findUnique({ where: { phoneNumberId } })) ||
-          (await prisma.wabaAccount.findUnique({ where: { wabaId } }));
+          (await prisma.wabaAccount.findFirst({ where: { wabaId } }));
         accessToken = existing?.accessToken || process.env.WHATSAPP_TOKEN || null;
         if (accessToken) console.warn('[Embedded Signup] Sem code na requisição — reaproveitando token', existing ? 'da conta existente.' : 'do env WHATSAPP_TOKEN.');
       }
@@ -354,7 +354,7 @@ const embeddedSignup = async (req, res) => {
         });
       }
 
-      // 3. Salvar — procura por phoneNumberId e também por wabaId (número pode ter migrado)
+      // 3. Salvar — a conta é identificada por phoneNumberId (vários números podem dividir o mesmo WABA)
       const data = {
         wabaId,
         phoneNumberId,
@@ -375,16 +375,13 @@ const embeddedSignup = async (req, res) => {
           return res.status(404).json({ success: false, message: 'Conta a substituir não encontrada para este usuário.' });
         }
         // Evita colidir com outra conta que já usa o novo número/WABA
-        const conflict =
-          (await prisma.wabaAccount.findUnique({ where: { phoneNumberId } })) ||
-          (await prisma.wabaAccount.findUnique({ where: { wabaId } }));
+        const conflict = await prisma.wabaAccount.findUnique({ where: { phoneNumberId } });
         if (conflict && conflict.id !== account.id) {
-          return res.status(409).json({ success: false, message: 'Esse número ou WABA já está vinculado a outra conta do ZapFood.' });
+          return res.status(409).json({ success: false, message: 'Esse número já está vinculado a outra conta do ZapFood.' });
         }
       } else {
-        account =
-          (await prisma.wabaAccount.findUnique({ where: { phoneNumberId } })) ||
-          (await prisma.wabaAccount.findUnique({ where: { wabaId } }));
+        // A conta é identificada só pelo número: um mesmo WABA pode ter vários números
+        account = await prisma.wabaAccount.findUnique({ where: { phoneNumberId } });
       }
       if (account) {
         account = await prisma.wabaAccount.update({ where: { id: account.id }, data });

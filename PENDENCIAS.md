@@ -50,5 +50,15 @@ Ao trocar de número para outra WABA (caso Forest), os templates da conta antiga
 
 ## 7. Conta duplicada "Forest Burger" (login do Murilo)
 - Era recriada a cada deploy por um bloco de correcao no server.js (removido). Apagar a conta vazia "Forest Burger" (phoneNumberId 1274171199105136) no banco depois do deploy, confirmando antes que esta sem dados.
-- Revogar o token do Forest que estava escrito no codigo.
-- Trocar a senha do banco (apareceu em conversa) e atualizar DATABASE_URL no Railway.
+- [PENDENTE, BAIXA PRIORIDADE] Revogar o token antigo do Forest (numero antigo 1274171199105136): ele esta escrito no historico do git (commits antigos do server.js). Decidido em 12/12/2026 nao revogar agora; revogar se o repositorio for aberto a mais pessoas ou se houver suspeita de vazamento. Como: Facebook > Configuracoes > Integracoes comerciais > remover o app ZAP CLOUD (cuidado: invalida os tokens de todas as contas; renovar o token de cada uma depois).
+- Senha do banco trocada e DATABASE_URL atualizada no Railway (12/12/2026). Conta duplicada "Forest Burger" apagada.
+
+## 8. Automacoes (reativacao automatica etc.) - FAZER DEPOIS
+Ideia vinda de um video sobre automacoes do iFood (fluxo "Recuperacao de carrinho": entrada -> filtro telefone -> cliente comprou? -> loja aberta? (se nao, esperar) -> enviar WhatsApp).
+- Conceito: campanhas automaticas disparadas por evento, com condicoes e espera (nao precisa apertar "Disparar").
+- Carrinho abandonado: depende do cardapio (Multipedidos/Brendi) enviar esse evento. NAO confirmado. Verificar antes.
+- Automacoes possiveis com os dados atuais: reativacao automatica (X dias sem comprar), pos-compra (1-2 dias depois), segundo pedido (1 pedido ha 7-10 dias), boas-vindas ao primeiro pedido.
+- Backend (etapa 1): tabelas `automations` (gatilho, condicoes e passos em JSON) e `automation_runs` (cliente, passo, proxima execucao); agendador a cada minuto; reaproveitar envio de template das campanhas e `src/utils/customerSegments.js`.
+- Frontend (etapa 2): nova aba "Automacoes" no menu (entre Campanhas e Relatorio), cards com liga/desliga, enviadas, clientes que voltaram, receita recuperada, e config (dias, template, horario, limite de frequencia). No Dashboard, botao "Automatizar" ao lado de "Disparar" em Clientes dormindo/Acoes sugeridas, ja preenchido com a faixa.
+- Fase 2 (depois): editor visual de blocos como o do video.
+- Cuidados: sao mensagens de marketing (template aprovado + custo); limite de frequencia por cliente; opt-out; enviar so em horario comercial.

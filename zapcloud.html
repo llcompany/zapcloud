@@ -2720,7 +2720,7 @@ function Campaigns({token,wabaId,prefill,onPrefillUsed}){
   const [loading,setLoading]=useState(true);
   const [view,setView]=useState('list'); // list | create | detail
   const [selected,setSelected]=useState(null);
-  const emptyForm=()=>({name:'',templateId:'',templateParams:[],sourceFilter:[],recipientLimit:'',segmentFilter:{allCustomers:false,daysInactive:'',maxDaysInactive:'',minOrders:'',maxOrders:'',minTicket:'',maxTicket:'',preferredDay:'',topItem:'',tag:'',neighborhoods:[]}});
+  const emptyForm=()=>({name:'',templateId:'',templateParams:[],sourceFilter:[],recipientLimit:'',segmentFilter:{allCustomers:false,daysInactive:'',maxDaysInactive:'',minOrders:'',maxOrders:'',minTicket:'',maxTicket:'',preferredDay:'',topItem:'',tag:'',neighborhoods:[],excludeRecentCampaignDays:'7',excludeRecentOrderDays:'7'}});
   const [form,setForm]=useState(emptyForm);
   const [autoPreview,setAutoPreview]=useState(false);
 
@@ -2870,8 +2870,12 @@ function Campaigns({token,wabaId,prefill,onPrefillUsed}){
   // Monta o segmento enviado ao backend. Único lugar que decide isso —
   // preview e salvamento precisam concordar, senão o alcance mostrado mente.
   const buildSegmentBase=()=>{
-    if(form.segmentFilter.allCustomers) return {allCustomers:true};
-    const sf={};
+    // Proteções valem inclusive para "todos os clientes" (vazio = desligada)
+    const prot={};
+    if(form.segmentFilter.excludeRecentCampaignDays) prot.excludeRecentCampaignDays=form.segmentFilter.excludeRecentCampaignDays;
+    if(form.segmentFilter.excludeRecentOrderDays) prot.excludeRecentOrderDays=form.segmentFilter.excludeRecentOrderDays;
+    if(form.segmentFilter.allCustomers) return {allCustomers:true,...prot};
+    const sf={...prot};
     // Dias sem comprar: "de" e "até", inclusivos, em dias inteiros (0 é válido)
     if(form.segmentFilter.daysInactive!=='') sf.minDaysInactive=form.segmentFilter.daysInactive;
     if(form.segmentFilter.maxDaysInactive!=='') sf.maxDaysInactive=form.segmentFilter.maxDaysInactive;
@@ -3232,6 +3236,25 @@ function Campaigns({token,wabaId,prefill,onPrefillUsed}){
               </button>
             ))}
           </div>
+          <div style={{marginTop:16,padding:'12px 14px',borderRadius:12,background:'#F0FAF4',border:`1px solid ${C.p}55`}}>
+            <p style={{fontSize:12,fontWeight:700,color:C.dk,marginBottom:8}}>🛡️ Proteções (evitam mensagem em excesso)</p>
+            {[
+              ['excludeRecentCampaignDays','Não enviar para quem já recebeu campanha nos últimos'],
+              ['excludeRecentOrderDays','Não enviar para quem comprou nos últimos'],
+            ].map(([key,label])=>{
+              const on=form.segmentFilter[key]!=='';
+              return <div key={key} style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:6}}>
+                <label style={{display:'flex',alignItems:'center',gap:8,cursor:'pointer',fontSize:12,color:C.tx}}>
+                  <input type="checkbox" checked={on} onChange={e=>setForm(p=>({...p,segmentFilter:{...p.segmentFilter,[key]:e.target.checked?'7':''}}))} style={{cursor:'pointer'}}/>
+                  {label}
+                </label>
+                <input type="number" min="1" max="365" disabled={!on} value={form.segmentFilter[key]}
+                  onChange={e=>{const v=e.target.value;setForm(p=>({...p,segmentFilter:{...p.segmentFilter,[key]:v===''?'':String(Math.min(365,Math.max(1,parseInt(v)||1)))}}));}}
+                  style={{...inp2,width:64,padding:'5px 8px',textAlign:'center',fontWeight:700,opacity:on?1:.4}}/>
+                <span style={{fontSize:12,color:C.mt,opacity:on?1:.4}}>dias</span>
+              </div>;
+            })}
+          </div>
           <button onClick={()=>doPreview()} style={{marginTop:14,padding:'9px 20px',borderRadius:10,border:`1px solid ${C.p}`,background:C.p+'15',color:C.dk,fontWeight:600,fontSize:13}}>
             👁 Calcular alcance
           </button>
@@ -3245,6 +3268,13 @@ function Campaigns({token,wabaId,prefill,onPrefillUsed}){
           <p style={{fontSize:13,color:C.mt,marginBottom:selIds.size>0?4:14}}>clientes serão impactados</p>
           {(selMode==='only'||selIds.size>0)&&<p style={{fontSize:11,color:C.mt,marginBottom:14}}>
             {selMode==='only'?`${selIds.size} marcado${selIds.size!==1?'s':''} manualmente de ${preview.count} do filtro`:`${selIds.size} desmarcado${selIds.size!==1?'s':''} de ${preview.count} do filtro`}
+          </p>}
+          {preview.ignored&&<p style={{fontSize:11,color:preview.ignored.total>0?'#7A5B00':C.mt,background:preview.ignored.total>0?'#FFF8E1':'#f8f9fa',borderRadius:8,padding:'6px 10px',marginBottom:14,lineHeight:1.5}}>
+            🛡️ {preview.ignored.total>0
+              ?<>{preview.ignored.total} cliente{preview.ignored.total!==1?'s':''} ignorado{preview.ignored.total!==1?'s':''} pelas proteções
+                {preview.ignored.byCampaign>0&&<><br/>· {preview.ignored.byCampaign} receberam campanha nos últimos {preview.ignored.campaignDays} dias</>}
+                {preview.ignored.byOrder>0&&<><br/>· {preview.ignored.byOrder} compraram nos últimos {preview.ignored.orderDays} dias</>}</>
+              :'Proteções ativas: nenhum cliente foi ignorado'}
           </p>}
           <button onClick={openRecipients} style={{width:'100%',marginBottom:14,padding:'9px 12px',borderRadius:10,border:`1px solid ${C.p}`,background:'#fff',color:C.dk,fontWeight:600,fontSize:12,cursor:'pointer'}}>
             👥 Ver e selecionar destinatários

@@ -7,7 +7,7 @@ const {
   publicBaseUrl,
   trackingUrlFor,
 } = require('../utils/templateVars');
-const { lastOrderRange, readDaysFilter } = require('../utils/customerSegments');
+const { DAY, lastOrderRange, readDaysFilter } = require('../utils/customerSegments');
 
 const META_BASE_URL = process.env.META_BASE_URL || 'https://graph.facebook.com';
 const META_API_VERSION = process.env.META_API_VERSION || 'v19.0';
@@ -136,7 +136,53 @@ function buildMessage(template, customer) {
 
 // ─── Aplicar filtros de segmento ──────────────────────────────────────────────
 const MAX_SELECTED_IDS = 20000; // limite de parâmetros por consulta no Postgres
-function buildFilter(wabaAccountId, segmentFilter) {
+
+// ─── Proteções contra excesso de mensagens ────────────────────────────────────
+// excludeRecentCampaignDays: não enviar a quem JÁ RECEBEU campanha nos últimos X dias
+// excludeRecentOrderDays:    não enviar a quem COMPROU nos últimos X dias
+// Vazio/0 = proteção desligada (campanhas antigas, sem esses campos, não mudam).
+// "keep" = condição de quem continua na lista; "ignore" = condição de quem sai
+// (usada só para contar os ignorados no preview).
+const MAX_PROTECTION_DAYS = 365;
+function readProtectionDays(v) {
+  const n = parseInt(v, 10);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(n, MAX_PROTECTION_DAYS);
+}
+function protectionClauses(segmentFilter, currentCampaignId) {
+  const sf = segmentFilter || {};
+  const out = { keep: [], ignoreCampaign: null, ignoreOrder: null, campaignDays: 0, orderDays: 0 };
+
+  const campaignDays = readProtectionDays(sf.excludeRecentCampaignDays);
+  if (campaignDays) {
+    // Só conta envio bem-sucedido. A própria campanha em execução fica de fora da regra:
+    // o executeCampaign recalcula a lista a cada lote e quem já recebeu NESTA campanha
+    // não pode sumir dela no meio do envio.
+    const exec = {
+      status: { in: ['SENT', 'DELIVERED'] },
+      sentAt: { gte: new Date(Date.now() - campaignDays * DAY) },
+      ...(currentCampaignId ? { campaignId: { not: currentCampaignId } } : {}),
+    };
+    out.keep.push({ campaignExecutions: { none: exec } });
+    out.ignoreCampaign = { campaignExecutions: { some: exec } };
+    out.campaignDays = campaignDays;
+  }
+
+  const orderDays = readProtectionDays(sf.excludeRecentOrderDays);
+  if (orderDays) {
+    // Mesma contagem de dias inteiros do dashboard: "comprou nos últimos 7 dias" = 0 a 6 dias
+    // desde o último pedido. Quem nunca comprou (lastOrderAt nulo) continua na lista.
+    const cutoff = new Date(Date.now() - orderDays * DAY);
+    out.keep.push({ OR: [{ lastOrderAt: null }, { lastOrderAt: { lte: cutoff } }] });
+    out.ignoreOrder = { lastOrderAt: { gt: cutoff } };
+    out.orderDays = orderDays;
+  }
+  return out;
+}
+
+// opts.skipProtections: ignora as proteções (usado para contar quantos foram ignorados)
+// opts.currentCampaignId: campanha em execução (não conta como "contato recente")
+function buildFilter(wabaAccountId, segmentFilter, opts = {}) {
   const where = { wabaAccountId, isActive: true };
   const { allCustomers, sourceFilter, daysInactive, minDaysInactive, maxDaysInactive, minOrders, maxOrders, minTicket, maxTicket, favoriteItem, tag, tags, preferredDay, topItem, neighborhoods } = segmentFilter || {};
 
@@ -169,6 +215,12 @@ function buildFilter(wabaAccountId, segmentFilter) {
     where.id = {};
     if (included) where.id.in = included;
     if (excluded.length) where.id.notIn = excluded;
+  }
+
+  // Proteções valem também para "Todos os clientes" (por isso vêm antes do atalho)
+  if (!opts.skipProtections) {
+    const { keep } = protectionClauses(segmentFilter, opts.currentCampaignId);
+    if (keep.length) where.AND = [...(where.AND || []), ...keep];
   }
 
   // "Todos os clientes" descarta o restante da segmentação.
@@ -272,13 +324,32 @@ const previewSegment = async (req, res) => {
     const { wabaAccountId } = req.params;
     const { segmentFilter, sourceFilter } = req.body;
 
-    const where = buildFilter(wabaAccountId, { ...(segmentFilter || {}), sourceFilter: sourceFilter || segmentFilter?.sourceFilter || null });
+    const sf = { ...(segmentFilter || {}), sourceFilter: sourceFilter || segmentFilter?.sourceFilter || null };
+    const where = buildFilter(wabaAccountId, sf);
     const [count, sample] = await Promise.all([
       prisma.crmCustomer.count({ where }),
       prisma.crmCustomer.findMany({ where, take: 5, orderBy: { lastOrderAt: 'desc' } }),
     ]);
 
-    res.json({ success: true, data: { count, sample } });
+    // Quantos o filtro pegaria SEM as proteções e quantos saíram por cada uma
+    // (as duas contagens podem se sobrepor: quem comprou E recebeu campanha entra nas duas).
+    let ignored = null;
+    const prot = protectionClauses(sf);
+    if (prot.keep.length) {
+      const baseWhere = buildFilter(wabaAccountId, sf, { skipProtections: true });
+      const [base, byCampaign, byOrder] = await Promise.all([
+        prisma.crmCustomer.count({ where: baseWhere }),
+        prot.ignoreCampaign ? prisma.crmCustomer.count({ where: { AND: [baseWhere, prot.ignoreCampaign] } }) : 0,
+        prot.ignoreOrder    ? prisma.crmCustomer.count({ where: { AND: [baseWhere, prot.ignoreOrder] } })    : 0,
+      ]);
+      ignored = {
+        total: Math.max(0, base - count),
+        byCampaign, byOrder,
+        campaignDays: prot.campaignDays, orderDays: prot.orderDays,
+      };
+    }
+
+    res.json({ success: true, data: { count, sample, ignored } });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Erro ao calcular segmento.', error: err.message });
   }
@@ -413,7 +484,7 @@ const executeCampaign = async (req, res) => {
     }
 
     // Busca clientes do segmento (a origem gravada na campanha entra no filtro)
-    const where = buildFilter(wabaAccountId, { ...(campaign.segmentFilter || {}), sourceFilter: campaign.sourceFilter || campaign.segmentFilter?.sourceFilter || null });
+    const where = buildFilter(wabaAccountId, { ...(campaign.segmentFilter || {}), sourceFilter: campaign.sourceFilter || campaign.segmentFilter?.sourceFilter || null }, { currentCampaignId: campaignId });
     const allCustomers = await prisma.crmCustomer.findMany({ where, orderBy: { id: "asc" } }); // ordem fixa: lotes e limite de envio não podem embaralhar entre chamadas
     const customers = campaign.recipientLimit ? allCustomers.slice(0, campaign.recipientLimit) : allCustomers;
 

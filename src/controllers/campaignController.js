@@ -149,9 +149,15 @@ function readProtectionDays(v) {
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.min(n, MAX_PROTECTION_DAYS);
 }
+// DDDs escolhidos pelo cliente (ex: ['47','41']). Só aceita 2 dígitos (11–99); vazio = todos.
+function readDddList(v) {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.map(x => String(x).replace(/\D/g, '')).filter(x => /^[1-9][0-9]$/.test(x)))].slice(0, 30);
+}
+
 function protectionClauses(segmentFilter, currentCampaignId) {
   const sf = segmentFilter || {};
-  const out = { keep: [], ignoreCampaign: null, ignoreOrder: null, campaignDays: 0, orderDays: 0 };
+  const out = { keep: [], ignoreCampaign: null, ignoreOrder: null, ignoreDdd: null, campaignDays: 0, orderDays: 0, ddds: [] };
 
   const campaignDays = readProtectionDays(sf.excludeRecentCampaignDays);
   if (campaignDays) {
@@ -176,6 +182,16 @@ function protectionClauses(segmentFilter, currentCampaignId) {
     out.keep.push({ OR: [{ lastOrderAt: null }, { lastOrderAt: { lte: cutoff } }] });
     out.ignoreOrder = { lastOrderAt: { gt: cutoff } };
     out.orderDays = orderDays;
+  }
+
+  // "Apenas DDD": o telefone é guardado normalizado (55 + DDD + número). Vale também para
+  // "Todos os clientes", para não gastar envio com números de outra região ou com DDD errado.
+  const ddds = readDddList(sf.dddFilter);
+  if (ddds.length) {
+    const match = ddds.map(d => ({ phone: { startsWith: '55' + d } }));
+    out.keep.push({ OR: match });
+    out.ignoreDdd = { NOT: { OR: match } };
+    out.ddds = ddds;
   }
   return out;
 }
@@ -337,15 +353,16 @@ const previewSegment = async (req, res) => {
     const prot = protectionClauses(sf);
     if (prot.keep.length) {
       const baseWhere = buildFilter(wabaAccountId, sf, { skipProtections: true });
-      const [base, byCampaign, byOrder] = await Promise.all([
+      const [base, byCampaign, byOrder, byDdd] = await Promise.all([
         prisma.crmCustomer.count({ where: baseWhere }),
         prot.ignoreCampaign ? prisma.crmCustomer.count({ where: { AND: [baseWhere, prot.ignoreCampaign] } }) : 0,
         prot.ignoreOrder    ? prisma.crmCustomer.count({ where: { AND: [baseWhere, prot.ignoreOrder] } })    : 0,
+        prot.ignoreDdd      ? prisma.crmCustomer.count({ where: { AND: [baseWhere, prot.ignoreDdd] } })      : 0,
       ]);
       ignored = {
         total: Math.max(0, base - count),
-        byCampaign, byOrder,
-        campaignDays: prot.campaignDays, orderDays: prot.orderDays,
+        byCampaign, byOrder, byDdd,
+        campaignDays: prot.campaignDays, orderDays: prot.orderDays, ddds: prot.ddds,
       };
     }
 
@@ -411,7 +428,7 @@ const getSegmentOptions = async (req, res) => {
   try {
     const { wabaAccountId } = req.params;
 
-    const [sourceRows, tagRows, neighborhoodRows] = await Promise.all([
+    const [sourceRows, tagRows, neighborhoodRows, dddRows] = await Promise.all([
       prisma.crmCustomer.findMany({
         where: { wabaAccountId },
         select: { source: true },
@@ -426,13 +443,23 @@ const getSegmentOptions = async (req, res) => {
         select: { neighborhood: true },
         distinct: ['neighborhood'],
       }),
+      // DDDs mais comuns da base ativa (sugestões para o filtro "Apenas DDD")
+      prisma.$queryRawUnsafe(
+        `SELECT substr(phone, 3, 2) AS ddd, COUNT(*)::int AS qtd
+         FROM zapcloud.crm_customers
+         WHERE "wabaAccountId" = $1 AND "isActive" = true AND phone ~ '^55[0-9]{10,11}$'
+         GROUP BY 1 ORDER BY 2 DESC LIMIT 12`,
+        wabaAccountId
+      ).catch(() => []),
     ]);
 
     const sources = sourceRows.map(r => r.source).filter(Boolean).sort();
     const tags = [...new Set(tagRows.flatMap(r => r.tags))].filter(Boolean).sort();
     const neighborhoods = neighborhoodRows.map(r => r.neighborhood).filter(Boolean).sort();
 
-    res.json({ success: true, data: { sources, tags, neighborhoods } });
+    const ddds = dddRows.map(r => ({ ddd: r.ddd, count: Number(r.qtd) }));
+
+    res.json({ success: true, data: { sources, tags, neighborhoods, ddds } });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Erro ao buscar opções de segmentação.', error: err.message });
   }

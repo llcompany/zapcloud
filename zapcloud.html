@@ -2720,7 +2720,7 @@ function Campaigns({token,wabaId,prefill,onPrefillUsed}){
   const [loading,setLoading]=useState(true);
   const [view,setView]=useState('list'); // list | create | detail
   const [selected,setSelected]=useState(null);
-  const emptyForm=()=>({name:'',templateId:'',templateParams:[],sourceFilter:[],recipientLimit:'',segmentFilter:{allCustomers:false,daysInactive:'',maxDaysInactive:'',minOrders:'',maxOrders:'',minTicket:'',maxTicket:'',preferredDay:'',topItem:'',tag:'',neighborhoods:[],excludeRecentCampaignDays:'7',excludeRecentOrderDays:'7'}});
+  const emptyForm=()=>({name:'',templateId:'',templateParams:[],sourceFilter:[],recipientLimit:'',segmentFilter:{allCustomers:false,daysInactive:'',maxDaysInactive:'',minOrders:'',maxOrders:'',minTicket:'',maxTicket:'',preferredDay:'',topItem:'',tag:'',neighborhoods:[],excludeRecentCampaignDays:'7',excludeRecentOrderDays:'7',ddds:[]}});
   const [form,setForm]=useState(emptyForm);
   const [autoPreview,setAutoPreview]=useState(false);
 
@@ -2751,7 +2751,8 @@ function Campaigns({token,wabaId,prefill,onPrefillUsed}){
   useEffect(()=>{ if(autoPreview){ setAutoPreview(false); doPreview(); } },[autoPreview]);
   const [sourceDropOpen,setSourceDropOpen]=useState(false);
   const [neighborhoodDropOpen,setNeighborhoodDropOpen]=useState(false);
-  const [segmentOptions,setSegmentOptions]=useState({sources:[],tags:[],neighborhoods:[]});
+  const [segmentOptions,setSegmentOptions]=useState({sources:[],tags:[],neighborhoods:[],ddds:[]});
+  const [dddInput,setDddInput]=useState('');
   const [templates,setTemplates]=useState([]);
   const [preview,setPreview]=useState(null);
   const [testPhone,setTestPhone]=useState('');
@@ -2790,7 +2791,7 @@ function Campaigns({token,wabaId,prefill,onPrefillUsed}){
     try{
       const r=await fetch(`${API}/api/campaigns/${wabaId}/segment-options`,{headers:{Authorization:`Bearer ${token}`}});
       const d=await r.json();
-      if(d.success) setSegmentOptions({sources:d.data.sources||[],tags:d.data.tags||[],neighborhoods:d.data.neighborhoods||[]});
+      if(d.success) setSegmentOptions({sources:d.data.sources||[],tags:d.data.tags||[],neighborhoods:d.data.neighborhoods||[],ddds:d.data.ddds||[]});
     }catch(e){}
   };
 
@@ -2874,6 +2875,7 @@ function Campaigns({token,wabaId,prefill,onPrefillUsed}){
     const prot={};
     if(form.segmentFilter.excludeRecentCampaignDays) prot.excludeRecentCampaignDays=form.segmentFilter.excludeRecentCampaignDays;
     if(form.segmentFilter.excludeRecentOrderDays) prot.excludeRecentOrderDays=form.segmentFilter.excludeRecentOrderDays;
+    if(form.segmentFilter.ddds?.length) prot.dddFilter=form.segmentFilter.ddds;
     if(form.segmentFilter.allCustomers) return {allCustomers:true,...prot};
     const sf={...prot};
     // Dias sem comprar: "de" e "até", inclusivos, em dias inteiros (0 é válido)
@@ -3254,6 +3256,27 @@ function Campaigns({token,wabaId,prefill,onPrefillUsed}){
                 <span style={{fontSize:12,color:C.mt,opacity:on?1:.4}}>dias</span>
               </div>;
             })}
+            <div style={{marginTop:10,paddingTop:10,borderTop:`1px dashed ${C.p}66`}}>
+              <p style={{fontSize:12,color:C.tx,marginBottom:6}}>📞 Enviar apenas para os DDDs: <span style={{color:C.mt}}>{(form.segmentFilter.ddds||[]).length?'':'(nenhum marcado = todos os DDDs)'}</span></p>
+              <div style={{display:'flex',flexWrap:'wrap',gap:6,alignItems:'center'}}>
+                {(()=>{
+                  const sel=form.segmentFilter.ddds||[];
+                  const base=segmentOptions.ddds||[];
+                  const extra=sel.filter(d=>!base.some(b=>b.ddd===d)).map(d=>({ddd:d,count:null}));
+                  const toggle=d=>setForm(p=>{const cur=p.segmentFilter.ddds||[];return {...p,segmentFilter:{...p.segmentFilter,ddds:cur.includes(d)?cur.filter(x=>x!==d):[...cur,d]}};});
+                  return [...base,...extra].map(o=>{const on=sel.includes(o.ddd);return <button key={o.ddd} onClick={()=>toggle(o.ddd)}
+                    style={{padding:'4px 10px',borderRadius:20,border:`1px solid ${on?C.p:C.br}`,background:on?C.p:'#fff',color:on?'#fff':C.tx,fontSize:11,fontWeight:600,cursor:'pointer'}}>
+                    {o.ddd}{o.count!=null&&<span style={{fontWeight:400,opacity:.8}}> · {o.count}</span>}
+                  </button>;});
+                })()}
+                <input type="text" inputMode="numeric" maxLength={2} value={dddInput} placeholder="DDD"
+                  onChange={e=>setDddInput(e.target.value.replace(/\D/g,''))}
+                  onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();document.getElementById('addDddBtn')?.click();}}}
+                  style={{...inp2,width:58,padding:'4px 8px',textAlign:'center',fontSize:12}}/>
+                <button id="addDddBtn" onClick={()=>{if(/^[1-9][0-9]$/.test(dddInput)){setForm(p=>({...p,segmentFilter:{...p.segmentFilter,ddds:(p.segmentFilter.ddds||[]).includes(dddInput)?p.segmentFilter.ddds:[...(p.segmentFilter.ddds||[]),dddInput]}}));setDddInput('');}}}
+                  style={{padding:'4px 10px',borderRadius:20,border:`1px solid ${C.p}`,background:'#fff',color:C.dk,fontSize:11,fontWeight:600,cursor:'pointer'}}>+ Adicionar</button>
+              </div>
+            </div>
           </div>
           <button onClick={()=>doPreview()} style={{marginTop:14,padding:'9px 20px',borderRadius:10,border:`1px solid ${C.p}`,background:C.p+'15',color:C.dk,fontWeight:600,fontSize:13}}>
             👁 Calcular alcance
@@ -3273,7 +3296,8 @@ function Campaigns({token,wabaId,prefill,onPrefillUsed}){
             🛡️ {preview.ignored.total>0
               ?<>{preview.ignored.total} cliente{preview.ignored.total!==1?'s':''} ignorado{preview.ignored.total!==1?'s':''} pelas proteções
                 {preview.ignored.byCampaign>0&&<><br/>· {preview.ignored.byCampaign} receberam campanha nos últimos {preview.ignored.campaignDays} dias</>}
-                {preview.ignored.byOrder>0&&<><br/>· {preview.ignored.byOrder} compraram nos últimos {preview.ignored.orderDays} dias</>}</>
+                {preview.ignored.byOrder>0&&<><br/>· {preview.ignored.byOrder} compraram nos últimos {preview.ignored.orderDays} dias</>}
+                {preview.ignored.byDdd>0&&<><br/>· {preview.ignored.byDdd} fora dos DDDs {(preview.ignored.ddds||[]).join(', ')}</>}</>
               :'Proteções ativas: nenhum cliente foi ignorado'}
           </p>}
           <button onClick={openRecipients} style={{width:'100%',marginBottom:14,padding:'9px 12px',borderRadius:10,border:`1px solid ${C.p}`,background:'#fff',color:C.dk,fontWeight:600,fontSize:12,cursor:'pointer'}}>

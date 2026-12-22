@@ -826,12 +826,12 @@ function Conversations({token,wabaId}){
                     </>}
                   </div>;
                 }else if(isMedia){
-                  bubble=<div style={{maxWidth:'65%',padding:'6px 9px 4px',boxShadow:'0 1px 1px rgba(0,0,0,.12)',background:bg,borderRadius:br}}>
+                  bubble=<div style={{minWidth:60,padding:'6px 9px 4px',boxShadow:'0 1px 1px rgba(0,0,0,.12)',background:bg,borderRadius:br}}>
                     <MediaMsg m={m} wabaId={wabaId} token={token}/>{tsRow}
                   </div>;
                 }else{
                   const txt=(m.content&&m.content.text)||'';
-                  bubble=<div style={{maxWidth:'65%',padding:'6px 9px 4px',boxShadow:'0 1px 1px rgba(0,0,0,.12)',background:bg,borderRadius:br}}>
+                  bubble=<div style={{minWidth:60,padding:'6px 9px 4px',boxShadow:'0 1px 1px rgba(0,0,0,.12)',background:bg,borderRadius:br}}>
                     <p style={{fontSize:14,color:'#111b21',lineHeight:1.5,wordBreak:'break-word',marginBottom:2}}>{renderWaText(txt)}</p>
                     {tsRow}
                   </div>;
@@ -849,7 +849,7 @@ function Conversations({token,wabaId}){
                     </span>
                   </div>}
                   <div style={{display:'flex',justifyContent:isMe?'flex-end':'flex-start',marginBottom:3}}>
-                    <div className="msg-wrap" style={{justifyContent:isMe?'flex-end':'flex-start'}}>
+                    <div className="msg-wrap" style={{justifyContent:isMe?'flex-end':'flex-start',maxWidth:isTemplate?'100%':'65%'}}>
                       {bubble}{ddBtn}
                     </div>
                   </div>

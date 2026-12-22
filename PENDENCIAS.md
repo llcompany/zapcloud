@@ -62,3 +62,21 @@ Ideia vinda de um video sobre automacoes do iFood (fluxo "Recuperacao de carrinh
 - Frontend (etapa 2): nova aba "Automacoes" no menu (entre Campanhas e Relatorio), cards com liga/desliga, enviadas, clientes que voltaram, receita recuperada, e config (dias, template, horario, limite de frequencia). No Dashboard, botao "Automatizar" ao lado de "Disparar" em Clientes dormindo/Acoes sugeridas, ja preenchido com a faixa.
 - Fase 2 (depois): editor visual de blocos como o do video.
 - Cuidados: sao mensagens de marketing (template aprovado + custo); limite de frequencia por cliente; opt-out; enviar so em horario comercial.
+
+## 9. Forest Burger: troca para o numero novo (22/12/2026) - CONCLUIDA
+- Conta ZapFood `c94357c6-e97f-423b-83e0-127bb028bf32` (login Murilo) agora usa o numero +55 47 6429-6085 (Phone Number ID 1509769925552562), WABA 1881870949514838, portfolio "Forest Burger" (id 585036468511801). Status Conectado.
+- Forma de pagamento cadastrada na WABA (Mastercard final 2722, BRL). Verificacao da empresa em analise na Meta; limite de 250 clientes/24h por portfolio.
+- Token de ~60 dias: gerado em 22/12/2026, renovar por volta de 20/02/2027.
+- FALTA: (1) recriar e aprovar os templates na WABA nova; (2) teste de envio; (3) primeiro disparo limitado a 250/dia (usar "Limitar envio"; a protecao de 7 dias faz o dia seguinte pegar os proximos).
+- Numero antigo +55 47 9134-5493 (WABA 452853627911827, portfolio antigo) fica so no app do celular, fora do ZapFood.
+
+## 10. Forest Burger: webhooks da WABA nova nao chegavam ao ZapFood (22/12/2026) - RESOLVIDO
+- Sintoma: envio funcionava, mas nenhum webhook chegava (mensagens recebidas e status).
+- CAUSA: o portfolio Forest tem DUAS contas de mensagens: "Forest Burger" (WABA 1881870949514838, a que o ZapFood usa) e "Forest Burger - LL Company" (29522934584066891, criada pelo cadastro). O numero 1509769925552562 (+55 47 6429-6085) estava vinculado a segunda, e nela o `subscribed_apps` estava VAZIO. Os eventos iam para la e se perdiam.
+- SOLUCAO: dar acesso ao usuario de sistema ZapFood e inscrever o app nessa segunda conta: `POST 29522934584066891/subscribed_apps?override_callback_uri=<url do webhook>&verify_token=<META_VERIFY_TOKEN>`. Teste do "oi" OK (mensagem recebida, auto-reply enviado, status chegando).
+- Aprendizado: depois de um cadastro (embedded signup), conferir se o numero aparece em mais de uma conta de mensagens ("Contas de mensagens" > aba WhatsApp accounts) e inscrever o app em TODAS. O health_status do numero (`GET <phone_id>?fields=health_status`) lista as WABAs ligadas a ele: foi isso que revelou a segunda.
+- Ideia futura: no embedded signup, listar as WABAs ligadas ao numero e inscrever o app em todas automaticamente.
+- Criado usuario de sistema "ZapFood" (portfolio Forest Burger, token que nunca expira). Opcional: usar esse token na conta Forest do ZapFood para acabar com a renovacao de 60 dias.
+- Auto-reply do Forest: wa.me/5547991345493 e o WhatsApp oficial da hamburgueria (numero antigo, so no celular). Esta correto, nada a fazer.
+- [PENDENTE, BAIXA PRIORIDADE] Trocar o token da conta Forest no ZapFood pelo token PERMANENTE do usuario de sistema "ZapFood" (hoje a conta usa token de usuario de ~60 dias, gerado em 22/12/2026, renovar ate ~20/02/2027). Como: mesmo comando do embedded signup manual com `replaceAccountId` = c94357c6-e97f-423b-83e0-127bb028bf32, token so no console, nunca no chat. Vale fazer o mesmo para Roda Araldi (token expira ~10/02/2027) e La Casa.
+- Status Forest (22/12/2026): templates novos criados na WABA nova, aguardando aprovacao; ao aprovar, fazer teste e primeiro disparo limitado a 250 ("Limitar envio").
